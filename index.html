@@ -1,0 +1,3624 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AP-12 · Entrenador de Oído Absoluto en Piano</title>
+  <meta name="description" content="Estudio interactivo de oído absoluto (Absolute Pitch) con síntesis acústica de piano en Web Audio API, sistema Ear Wash anti-relativo, saltos de octava, soporte Web MIDI y repetición espaciada." />
+  <meta name="theme-color" content="#0d0e10" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23111317'/%3E%3Crect x='4' y='4' width='56' height='56' rx='9' fill='none' stroke='%23292d36' stroke-width='2'/%3E%3Crect x='12' y='18' width='11' height='32' rx='2' fill='%23eceae4'/%3E%3Crect x='26' y='18' width='11' height='32' rx='2' fill='%23eceae4'/%3E%3Crect x='40' y='18' width='11' height='32' rx='2' fill='%23eceae4'/%3E%3Crect x='19' y='18' width='8' height='19' rx='1.5' fill='%2315171b'/%3E%3Crect x='34' y='18' width='8' height='19' rx='1.5' fill='%23ff5a1f'/%3E%3Ccircle cx='50' cy='11' r='3' fill='%2322c55e'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-chassis: #0d0e11;
+      --bg-rack: #14161a;
+      --bg-module: #191c21;
+      --bg-elevated: #21252c;
+      --bg-input: #101215;
+
+      --border-hairline: #282d36;
+      --border-strong: #363d49;
+      --bevel-top: rgba(255, 255, 255, 0.045);
+
+      --text-primary: #eceae4;
+      --text-secondary: #9ca3af;
+      --text-muted: #666e7a;
+
+      --accent-orange: #ff5a1f;
+      --accent-orange-soft: rgba(255, 90, 31, 0.14);
+      --accent-amber: #f59e0b;
+      --accent-amber-soft: rgba(245, 158, 11, 0.14);
+      --accent-green: #22c55e;
+      --accent-green-soft: rgba(34, 197, 94, 0.15);
+      --accent-red: #ef4444;
+      --accent-red-soft: rgba(239, 68, 68, 0.16);
+
+      --key-white: #e9e6de;
+      --key-white-hover: #f5f3ee;
+      --key-white-active: #d7d3c8;
+      --key-black: #17191d;
+      --key-black-top: #23272e;
+
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-display: 'Space Grotesk', 'Inter', sans-serif;
+      --font-mono: 'JetBrains Mono', monospace;
+
+      --radius-sm: 4px;
+      --radius-md: 7px;
+      --radius-lg: 10px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      min-height: 100%;
+      background-color: var(--bg-chassis);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    /* Subtle anodized metal surface texture */
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      opacity: 0.025;
+      background-image: radial-gradient(circle at 1px 1px, #ffffff 1px, transparent 0);
+      background-size: 24px 24px;
+    }
+
+    button, select, input {
+      font-family: inherit;
+      color: inherit;
+    }
+
+    button {
+      cursor: pointer;
+      border: none;
+      background: none;
+    }
+
+    button:focus-visible, select:focus-visible, input:focus-visible {
+      outline: 2px solid var(--accent-orange);
+      outline-offset: 2px;
+    }
+
+    .mono {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Welcome / AudioContext Unlock Overlay */
+    .boot-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(10, 11, 14, 0.92);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      transition: opacity 0.26s ease, visibility 0.26s ease;
+    }
+
+    .boot-overlay.hidden {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    .boot-unit {
+      width: 100%;
+      max-width: 540px;
+      background: var(--bg-rack);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      box-shadow: 0 28px 70px rgba(0, 0, 0, 0.72), inset 0 1px 0 var(--bevel-top);
+      padding: 28px;
+      position: relative;
+    }
+
+    .boot-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border-hairline);
+      padding-bottom: 16px;
+      margin-bottom: 20px;
+    }
+
+    .unit-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .unit-code {
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: 20px;
+      letter-spacing: -0.02em;
+      background: var(--accent-orange);
+      color: #0b0c0e;
+      padding: 2px 9px;
+      border-radius: 3px;
+    }
+
+    .unit-sub {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-secondary);
+    }
+
+    .unit-ref {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-muted);
+      padding: 3px 8px;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm);
+      background: var(--bg-input);
+    }
+
+    .boot-title {
+      font-family: var(--font-display);
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      margin-bottom: 8px;
+      color: var(--text-primary);
+    }
+
+    .boot-desc {
+      color: var(--text-secondary);
+      font-size: 13.5px;
+      line-height: 1.55;
+      margin-bottom: 20px;
+    }
+
+    .boot-specs {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+      margin-bottom: 24px;
+    }
+
+    .spec-item {
+      background: var(--bg-module);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      padding: 11px 12px;
+    }
+
+    .spec-kicker {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--accent-orange);
+      margin-bottom: 3px;
+    }
+
+    .spec-text {
+      font-size: 12.5px;
+      color: var(--text-primary);
+      font-weight: 500;
+    }
+
+    .spec-note {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .btn-primary-hw {
+      width: 100%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 14px 20px;
+      background: var(--accent-orange);
+      color: #0b0c0e;
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      border-radius: var(--radius-md);
+      box-shadow: 0 4px 0 #b3380d, inset 0 1px 0 rgba(255, 255, 255, 0.28);
+      transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.15s ease;
+    }
+
+    .btn-primary-hw:hover {
+      filter: brightness(1.06);
+    }
+
+    .btn-primary-hw:active {
+      transform: translateY(2px);
+      box-shadow: 0 2px 0 #b3380d;
+    }
+
+    /* Main App Shell */
+    .studio-shell {
+      position: relative;
+      z-index: 1;
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 14px 16px 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    /* Top DAW Transport / Status Bar */
+    .transport-bar {
+      background: var(--bg-rack);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-lg);
+      box-shadow: inset 0 1px 0 var(--bevel-top);
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .brand-cluster {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .hw-logo {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+
+    .hw-logo-mark {
+      background: var(--accent-orange);
+      color: #0b0c0e;
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: 15px;
+      padding: 2px 7px;
+      border-radius: 3px;
+      letter-spacing: -0.02em;
+    }
+
+    .hw-logo-title {
+      font-family: var(--font-display);
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .hw-divider {
+      width: 1px;
+      height: 22px;
+      background: var(--border-hairline);
+    }
+
+    .tuning-pill {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-secondary);
+      background: var(--bg-input);
+      border: 1px solid var(--border-hairline);
+      padding: 4px 8px;
+      border-radius: var(--radius-sm);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .led {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--text-muted);
+      display: inline-block;
+      flex-shrink: 0;
+    }
+
+    .led.green {
+      background: var(--accent-green);
+      box-shadow: 0 0 8px rgba(34, 197, 94, 0.7);
+    }
+
+    .led.amber {
+      background: var(--accent-amber);
+      box-shadow: 0 0 8px rgba(245, 158, 11, 0.7);
+    }
+
+    .led.orange {
+      background: var(--accent-orange);
+      box-shadow: 0 0 8px rgba(255, 90, 31, 0.75);
+    }
+
+    .transport-controls {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .control-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--bg-input);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      padding: 3px;
+    }
+
+    .ctrl-label {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: var(--text-muted);
+      padding: 0 6px;
+    }
+
+    .seg-btn {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      padding: 5px 9px;
+      border-radius: var(--radius-sm);
+      transition: background 0.12s ease, color 0.12s ease;
+    }
+
+    .seg-btn:hover {
+      color: var(--text-primary);
+    }
+
+    .seg-btn.active {
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+      box-shadow: inset 0 1px 0 var(--bevel-top), 0 1px 2px rgba(0, 0, 0, 0.35);
+      border: 1px solid var(--border-strong);
+      padding: 4px 8px;
+    }
+
+    .seg-btn.active-orange {
+      background: var(--accent-orange);
+      color: #0d0e11;
+      font-weight: 700;
+    }
+
+    .volume-module {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--bg-input);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      padding: 5px 10px;
+    }
+
+    .volume-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 78px;
+      height: 4px;
+      background: var(--border-strong);
+      border-radius: 2px;
+      cursor: pointer;
+    }
+
+    .volume-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 12px;
+      height: 16px;
+      border-radius: 2px;
+      background: var(--text-primary);
+      border: 1px solid #0d0e11;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+    }
+
+    .volume-slider::-moz-range-thumb {
+      width: 12px;
+      height: 16px;
+      border-radius: 2px;
+      background: var(--text-primary);
+      border: 1px solid #0d0e11;
+    }
+
+    .midi-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 6px 10px;
+      border-radius: var(--radius-md);
+      background: var(--bg-input);
+      border: 1px solid var(--border-hairline);
+      color: var(--text-secondary);
+      max-width: 220px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .midi-status.connected {
+      border-color: rgba(34, 197, 94, 0.35);
+      color: var(--text-primary);
+    }
+
+    /* Main Rack Grid */
+    .rack-grid {
+      display: grid;
+      grid-template-columns: 1.38fr 1fr;
+      gap: 14px;
+      align-items: start;
+    }
+
+    .rack-col {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .module-card {
+      background: var(--bg-rack);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-lg);
+      box-shadow: inset 0 1px 0 var(--bevel-top);
+      padding: 16px;
+    }
+
+    .module-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 14px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border-hairline);
+      flex-wrap: wrap;
+    }
+
+    .module-title {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.09em;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Mode Selector Tabs */
+    .mode-tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      background: var(--bg-input);
+      padding: 4px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border-hairline);
+      margin-bottom: 14px;
+    }
+
+    .mode-tab {
+      padding: 9px 10px;
+      border-radius: var(--radius-sm);
+      text-align: left;
+      transition: background 0.14s ease, border-color 0.14s ease;
+      border: 1px solid transparent;
+    }
+
+    .mode-tab:hover {
+      background: rgba(255, 255, 255, 0.03);
+    }
+
+    .mode-tab.active {
+      background: var(--bg-module);
+      border-color: var(--border-strong);
+      box-shadow: inset 0 1px 0 var(--bevel-top);
+    }
+
+    .mode-tab-kicker {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .mode-tab.active .mode-tab-kicker {
+      color: var(--accent-orange);
+    }
+
+    .mode-tab-name {
+      font-weight: 600;
+      font-size: 13px;
+      color: var(--text-primary);
+      margin-top: 2px;
+    }
+
+    /* Mode Specific Config Strip */
+    .mode-config-panel {
+      background: var(--bg-module);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+      margin-bottom: 14px;
+    }
+
+    .prog-bar-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 8px;
+    }
+
+    .prog-meta {
+      font-size: 12.5px;
+      color: var(--text-secondary);
+    }
+
+    .prog-meta strong {
+      color: var(--text-primary);
+    }
+
+    .prog-track {
+      width: 100%;
+      height: 6px;
+      background: var(--bg-input);
+      border-radius: 3px;
+      overflow: hidden;
+      border: 1px solid var(--border-hairline);
+    }
+
+    .prog-fill {
+      height: 100%;
+      background: var(--accent-orange);
+      width: 0%;
+      transition: width 0.25s ease;
+    }
+
+    .note-toggles-grid {
+      display: grid;
+      grid-template-columns: repeat(12, 1fr);
+      gap: 5px;
+      margin-top: 10px;
+    }
+
+    .chroma-chip {
+      padding: 7px 2px;
+      border-radius: var(--radius-sm);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      text-align: center;
+      background: var(--bg-input);
+      border: 1px solid var(--border-hairline);
+      color: var(--text-muted);
+      transition: all 0.12s ease;
+    }
+
+    .chroma-chip.sharp {
+      background: #0c0d10;
+    }
+
+    .chroma-chip.enabled {
+      background: var(--bg-elevated);
+      border-color: var(--accent-orange);
+      color: var(--text-primary);
+    }
+
+    .chroma-chip:disabled {
+      cursor: default;
+      opacity: 0.7;
+    }
+
+    .preset-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .preset-btns {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .mini-btn {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      padding: 4px 8px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-input);
+      border: 1px solid var(--border-hairline);
+      color: var(--text-secondary);
+      transition: border-color 0.12s ease, color 0.12s ease;
+    }
+
+    .mini-btn:hover {
+      border-color: var(--border-strong);
+      color: var(--text-primary);
+    }
+
+    /* Anti-Relative & Range Toolbar */
+    .pedagogy-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 10px 12px;
+      background: var(--bg-input);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      margin-bottom: 14px;
+    }
+
+    .switch-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .switch-box {
+      width: 34px;
+      height: 18px;
+      border-radius: 9px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-strong);
+      position: relative;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .switch-knob {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: var(--text-secondary);
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      transition: transform 0.15s ease, background 0.15s ease;
+    }
+
+    .switch-toggle.on .switch-box {
+      background: var(--accent-orange-soft);
+      border-color: var(--accent-orange);
+    }
+
+    .switch-toggle.on .switch-knob {
+      transform: translateX(16px);
+      background: var(--accent-orange);
+    }
+
+    .switch-text {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-primary);
+    }
+
+    .switch-sub {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--text-muted);
+    }
+
+    .range-selectors {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+
+    .hw-select {
+      background: var(--bg-module);
+      border: 1px solid var(--border-strong);
+      color: var(--text-primary);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 4px 8px;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+    }
+
+    /* Central Pitch Display / Oscilloscope Monitor */
+    .pitch-monitor {
+      background: #0a0b0d;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-md);
+      padding: 16px;
+      position: relative;
+      overflow: hidden;
+      margin-bottom: 14px;
+      min-height: 164px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    #scopeCanvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      opacity: 0.42;
+      pointer-events: none;
+    }
+
+    .monitor-top {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .monitor-state-badge {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      padding: 3px 8px;
+      border-radius: 3px;
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text-secondary);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .monitor-state-badge.washing {
+      background: var(--accent-amber-soft);
+      color: var(--accent-amber);
+      border: 1px solid rgba(245, 158, 11, 0.35);
+    }
+
+    .monitor-state-badge.listening {
+      background: var(--accent-orange-soft);
+      color: var(--accent-orange);
+      border: 1px solid rgba(255, 90, 31, 0.35);
+    }
+
+    .monitor-state-badge.correct {
+      background: var(--accent-green-soft);
+      color: var(--accent-green);
+      border: 1px solid rgba(34, 197, 94, 0.38);
+    }
+
+    .monitor-state-badge.wrong {
+      background: var(--accent-red-soft);
+      color: var(--accent-red);
+      border: 1px solid rgba(239, 68, 68, 0.38);
+    }
+
+    .reaction-readout {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .instinct-badge {
+      background: var(--accent-green-soft);
+      color: var(--accent-green);
+      border: 1px solid rgba(34, 197, 94, 0.35);
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 3px;
+    }
+
+    .monitor-center {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin: 14px 0;
+      flex-wrap: wrap;
+    }
+
+    .target-display {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+    }
+
+    .target-note-big {
+      font-family: var(--font-display);
+      font-size: 42px;
+      font-weight: 700;
+      line-height: 1;
+      letter-spacing: -0.03em;
+      color: var(--text-primary);
+    }
+
+    .target-freq-detail {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+
+    .poly-slots {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .poly-slot {
+      min-width: 54px;
+      height: 44px;
+      padding: 0 10px;
+      border-radius: var(--radius-sm);
+      border: 1px dashed var(--border-strong);
+      background: rgba(25, 28, 33, 0.75);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--font-display);
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--text-muted);
+    }
+
+    .poly-slot.filled {
+      border-style: solid;
+      border-color: var(--accent-orange);
+      color: var(--text-primary);
+    }
+
+    .poly-slot.hit {
+      border-style: solid;
+      border-color: var(--accent-green);
+      background: var(--accent-green-soft);
+      color: var(--accent-green);
+    }
+
+    .poly-slot.miss {
+      border-style: solid;
+      border-color: var(--accent-red);
+      background: var(--accent-red-soft);
+      color: var(--accent-red);
+    }
+
+    .monitor-actions {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .action-cluster {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .hw-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 8px 13px;
+      border-radius: var(--radius-sm);
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      font-weight: 600;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-strong);
+      color: var(--text-primary);
+      box-shadow: 0 2px 0 #090a0c, inset 0 1px 0 var(--bevel-top);
+      transition: transform 0.06s ease, border-color 0.12s ease, background 0.12s ease;
+    }
+
+    .hw-btn:hover {
+      border-color: #4b5565;
+      background: #272c35;
+    }
+
+    .hw-btn:active {
+      transform: translateY(1px);
+    }
+
+    .hw-btn.orange {
+      background: var(--accent-orange);
+      border-color: #ff7442;
+      color: #0b0c0e;
+      box-shadow: 0 2px 0 #9e310b;
+    }
+
+    .hw-btn.compare {
+      border-color: rgba(245, 158, 11, 0.45);
+      color: var(--accent-amber);
+    }
+
+    .kbd-hint {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      padding: 1px 5px;
+      border-radius: 3px;
+      background: rgba(0, 0, 0, 0.32);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      opacity: 0.85;
+    }
+
+    .feedback-message {
+      font-size: 12.5px;
+      color: var(--text-secondary);
+    }
+
+    /* Interactive 1-Octave Piano Keybed */
+    .keybed-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .piano-chassis {
+      background: #090a0d;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-md);
+      padding: 12px 12px 14px;
+      box-shadow: inset 0 4px 12px rgba(0, 0, 0, 0.8);
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .felt-strip {
+      height: 4px;
+      background: linear-gradient(90deg, #8c2318, #b92e1f, #8c2318);
+      border-radius: 2px 2px 0 0;
+      margin-bottom: 1px;
+      opacity: 0.85;
+    }
+
+    .piano-octave {
+      position: relative;
+      height: 210px;
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 4px;
+    }
+
+    .piano-key {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      align-items: center;
+      padding-bottom: 12px;
+      transition: transform 0.05s ease, background-color 0.1s ease, box-shadow 0.1s ease, opacity 0.15s ease;
+      touch-action: manipulation;
+    }
+
+    .piano-key.white {
+      background: var(--key-white);
+      color: #15171b;
+      border-radius: 0 0 6px 6px;
+      box-shadow: 0 5px 0 #9e9a90, inset 0 -2px 4px rgba(0, 0, 0, 0.12);
+      z-index: 1;
+    }
+
+    .piano-key.white:hover:not(.locked) {
+      background: var(--key-white-hover);
+    }
+
+    .piano-key.white:active:not(.locked),
+    .piano-key.white.pressed {
+      transform: translateY(3px);
+      box-shadow: 0 2px 0 #9e9a90;
+      background: var(--key-white-active);
+    }
+
+    .piano-key.black {
+      position: absolute;
+      top: 0;
+      width: 9.6%;
+      height: 61%;
+      background: linear-gradient(180deg, var(--key-black-top) 0%, var(--key-black) 88%);
+      color: var(--text-primary);
+      border: 1px solid #08090b;
+      border-top: none;
+      border-radius: 0 0 5px 5px;
+      box-shadow: 0 5px 8px rgba(0, 0, 0, 0.7), inset 0 -3px 0 #0c0d10, inset 0 1px 0 rgba(255, 255, 255, 0.1);
+      z-index: 3;
+      padding-bottom: 10px;
+    }
+
+    .piano-key.black:hover:not(.locked) {
+      background: linear-gradient(180deg, #2c313a 0%, #1d2026 88%);
+    }
+
+    .piano-key.black:active:not(.locked),
+    .piano-key.black.pressed {
+      transform: translateY(3px);
+      box-shadow: 0 2px 4px rgba(0, 0, 0, 0.75);
+    }
+
+    /* Exact acoustic black key horizontal centers across 7 white keys */
+    .piano-key.black[data-chroma="1"]  { left: calc(14.2857% - 5.1%); }
+    .piano-key.black[data-chroma="3"]  { left: calc(28.5714% - 4.5%); }
+    .piano-key.black[data-chroma="6"]  { left: calc(57.1428% - 5.2%); }
+    .piano-key.black[data-chroma="8"]  { left: calc(71.4285% - 4.8%); }
+    .piano-key.black[data-chroma="10"] { left: calc(85.7142% - 4.4%); }
+
+    .piano-key.white.locked {
+      background: #474a52;
+      color: #202227;
+      box-shadow: 0 5px 0 #2b2d33, inset 0 -2px 4px rgba(0, 0, 0, 0.25);
+    }
+
+    .piano-key.black.locked {
+      background: linear-gradient(180deg, #16181d 0%, #101216 90%);
+      color: #464c57;
+      border-color: #08090b;
+      box-shadow: 0 4px 6px rgba(0, 0, 0, 0.65), inset 0 -2px 0 #0a0b0e;
+    }
+
+    /* Feedback Illumination States */
+    .piano-key.selected-poly.white {
+      background: #ffd7c7;
+      box-shadow: 0 5px 0 #c9562b, inset 0 0 0 2px var(--accent-orange);
+    }
+
+    .piano-key.selected-poly.black {
+      background: #592613;
+      box-shadow: 0 4px 8px rgba(0, 0, 0, 0.7), inset 0 0 0 2px var(--accent-orange);
+    }
+
+    .piano-key.state-correct.white {
+      background: #bbf7d0 !important;
+      color: #064e3b !important;
+      box-shadow: 0 5px 0 #16a34a, 0 0 18px rgba(34, 197, 94, 0.45) !important;
+    }
+
+    .piano-key.state-correct.black {
+      background: linear-gradient(180deg, #22c55e 0%, #15803d 100%) !important;
+      color: #052e16 !important;
+      box-shadow: 0 4px 12px rgba(34, 197, 94, 0.5) !important;
+    }
+
+    .piano-key.state-wrong.white {
+      background: #fecaca !important;
+      color: #7f1d1d !important;
+      box-shadow: 0 5px 0 #dc2626, 0 0 18px rgba(239, 68, 68, 0.45) !important;
+    }
+
+    .piano-key.state-wrong.black {
+      background: linear-gradient(180deg, #ef4444 0%, #b91c1c 100%) !important;
+      color: #ffffff !important;
+      box-shadow: 0 4px 12px rgba(239, 68, 68, 0.55) !important;
+    }
+
+    .key-note-label {
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: 14px;
+      line-height: 1.1;
+      pointer-events: none;
+    }
+
+    .piano-key.black .key-note-label {
+      font-size: 11.5px;
+    }
+
+    .key-shortcut {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 600;
+      margin-top: 5px;
+      padding: 1px 5px;
+      border-radius: 3px;
+      opacity: 0.55;
+      pointer-events: none;
+    }
+
+    .piano-key.white .key-shortcut {
+      background: rgba(0, 0, 0, 0.08);
+    }
+
+    .piano-key.black .key-shortcut {
+      background: rgba(255, 255, 255, 0.12);
+    }
+
+    /* Right Column: Analytics, Heatmap & Bias Detector */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+
+    .kpi-box {
+      background: var(--bg-module);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      padding: 10px 11px;
+    }
+
+    .kpi-label {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+    }
+
+    .kpi-val {
+      font-family: var(--font-mono);
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--text-primary);
+      line-height: 1.1;
+    }
+
+    .kpi-sub {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-secondary);
+      margin-top: 4px;
+    }
+
+    /* 12-Note Mastery Heatmap */
+    .section-subtitle {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-secondary);
+      margin-bottom: 9px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .heatmap-legend {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 10px;
+      color: var(--text-muted);
+      text-transform: none;
+      letter-spacing: 0;
+    }
+
+    .legend-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 2px;
+      display: inline-block;
+    }
+
+    .heatmap-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 7px;
+      margin-bottom: 16px;
+    }
+
+    .heat-cell {
+      background: var(--bg-module);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      padding: 9px 10px;
+      position: relative;
+      overflow: hidden;
+      transition: border-color 0.15s ease;
+    }
+
+    .heat-bar {
+      position: absolute;
+      left: 0;
+      bottom: 0;
+      height: 3px;
+      width: 0%;
+      transition: width 0.25s ease, background-color 0.25s ease;
+    }
+
+    .heat-top {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      margin-bottom: 4px;
+    }
+
+    .heat-note {
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: 14px;
+    }
+
+    .heat-acc {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .heat-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-muted);
+    }
+
+    /* Bias & Confusion Diagnostics */
+    .bias-list {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .bias-item {
+      background: var(--bg-module);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      padding: 10px 12px;
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      font-size: 12.5px;
+      color: var(--text-secondary);
+    }
+
+    .bias-item strong {
+      color: var(--text-primary);
+    }
+
+    .bias-tag {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 600;
+      padding: 2px 6px;
+      border-radius: 3px;
+      text-transform: uppercase;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+
+    .bias-tag.semitone {
+      background: var(--accent-amber-soft);
+      color: var(--accent-amber);
+    }
+
+    .bias-tag.pair {
+      background: var(--accent-red-soft);
+      color: var(--accent-red);
+    }
+
+    .bias-tag.speed {
+      background: var(--accent-orange-soft);
+      color: var(--accent-orange);
+    }
+
+    .bias-tag.clean {
+      background: var(--accent-green-soft);
+      color: var(--accent-green);
+    }
+
+    /* Unlock Toast Banner */
+    .toast-banner {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      z-index: 90;
+      background: var(--bg-elevated);
+      border: 1px solid var(--accent-orange);
+      border-radius: var(--radius-md);
+      padding: 12px 16px;
+      box-shadow: 0 16px 36px rgba(0, 0, 0, 0.65);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      transform: translateY(120%);
+      opacity: 0;
+      transition: transform 0.25s ease, opacity 0.25s ease;
+    }
+
+    .toast-banner.visible {
+      transform: translateY(0);
+      opacity: 1;
+    }
+
+    .danger-btn {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--text-muted);
+      padding: 4px 8px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-input);
+      transition: color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .danger-btn:hover {
+      color: var(--accent-red);
+      border-color: rgba(239, 68, 68, 0.45);
+    }
+
+    .danger-btn.confirming {
+      background: var(--accent-red);
+      color: #ffffff;
+      border-color: var(--accent-red);
+    }
+
+    @media (max-height: 820px) and (min-width: 1025px) {
+      .studio-shell {
+        padding: 10px 14px 14px;
+        gap: 10px;
+      }
+      .module-card {
+        padding: 12px 14px;
+      }
+      .mode-tabs, .mode-config-panel, .pedagogy-strip, .pitch-monitor {
+        margin-bottom: 10px;
+      }
+      .pitch-monitor {
+        min-height: 136px;
+        padding: 12px 14px;
+      }
+      .monitor-center {
+        margin: 8px 0;
+      }
+      .piano-octave {
+        height: 164px;
+      }
+    }
+
+    @media (max-width: 1024px) {
+      .rack-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 640px) {
+      .studio-shell {
+        padding: 10px 10px 24px;
+      }
+      .boot-specs {
+        grid-template-columns: 1fr;
+      }
+      .mode-tabs {
+        grid-template-columns: 1fr;
+      }
+      .kpi-grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+      .heatmap-grid {
+        grid-template-columns: repeat(3, 1fr);
+      }
+      .note-toggles-grid {
+        grid-template-columns: repeat(6, 1fr);
+      }
+      .piano-octave {
+        height: 176px;
+      }
+      .target-note-big {
+        font-size: 32px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- Welcome & AudioContext Unlock Screen -->
+  <div class="boot-overlay" id="bootOverlay" role="dialog" aria-modal="true" aria-labelledby="bootTitle">
+    <div class="boot-unit">
+      <div class="boot-header">
+        <div class="unit-badge">
+          <span class="unit-code">AP-12</span>
+          <span class="unit-sub">Absolute Pitch Trainer</span>
+        </div>
+        <span class="unit-ref">A4 = 440.00 Hz · 12-TET</span>
+      </div>
+
+      <h1 class="boot-title" id="bootTitle">Entrenamiento de Oído Absoluto</h1>
+      <p class="boot-desc">
+        Reconoce la clase de altura (chroma) de forma instantánea y sin referencia previa. Diseñado para neutralizar la memoria de corto plazo del oído relativo.
+      </p>
+
+      <div class="boot-specs">
+        <div class="spec-item">
+          <div class="spec-kicker">01 · Motor Acústico</div>
+          <div class="spec-text">Síntesis aditiva + martillo</div>
+          <div class="spec-note">3 timbres variables y sala estéreo</div>
+        </div>
+        <div class="spec-item">
+          <div class="spec-kicker">02 · Anti-Relativo</div>
+          <div class="spec-text">Ear Wash + Salto de octava</div>
+          <div class="spec-note">Borra el rastro tonal entre notas</div>
+        </div>
+        <div class="spec-item">
+          <div class="spec-kicker">03 · Reflejo &lt; 1.5s</div>
+          <div class="spec-text">Cronómetro en milisegundos</div>
+          <div class="spec-note">Distingue instinto vs cálculo</div>
+        </div>
+        <div class="spec-item">
+          <div class="spec-kicker">04 · Teclado &amp; USB MIDI</div>
+          <div class="spec-text">Atajos A–J / W–U o Piano</div>
+          <div class="spec-note">Detección Web MIDI automática</div>
+        </div>
+      </div>
+
+      <button type="button" class="btn-primary-hw" id="startSessionBtn">
+        <span>Empezar sesión</span>
+        <span>&rarr;</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Hardware Unlock Notification Toast -->
+  <div class="toast-banner" id="toastBanner" role="status" aria-live="polite">
+    <span class="led orange"></span>
+    <div>
+      <div class="mono" style="font-size: 10.5px; color: var(--accent-orange); text-transform: uppercase;" id="toastKicker">Nivel superado</div>
+      <div style="font-size: 13px; font-weight: 600;" id="toastMessage">Nueva nota desbloqueada</div>
+    </div>
+  </div>
+
+  <div class="studio-shell">
+    <!-- Top Transport / Hardware Bar -->
+    <header class="transport-bar">
+      <div class="brand-cluster">
+        <div class="hw-logo">
+          <span class="hw-logo-mark">AP-12</span>
+          <span class="hw-logo-title">Chroma Studio</span>
+        </div>
+        <span class="hw-divider" aria-hidden="true"></span>
+        <span class="tuning-pill" title="Afinación estricta La4 = 440 Hz en temperamento igual">
+          <span class="led green"></span>
+          <span>LA4 = 440 Hz</span>
+        </span>
+      </div>
+
+      <div class="transport-controls">
+        <!-- Timbre Selector -->
+        <div class="control-group" role="group" aria-label="Selector de timbre">
+          <span class="ctrl-label">Timbre</span>
+          <button type="button" class="seg-btn active" data-timbre="acoustic" id="timbreAcoustic">Acústico</button>
+          <button type="button" class="seg-btn" data-timbre="electric" id="timbreElectric">Eléctrico</button>
+          <button type="button" class="seg-btn" data-timbre="pure" id="timbrePure">Onda Pura</button>
+        </div>
+
+        <!-- Volume Control -->
+        <div class="volume-module">
+          <span class="ctrl-label" style="padding:0;">Vol</span>
+          <input type="range" class="volume-slider" id="volumeSlider" min="0" max="100" value="78" aria-label="Volumen maestro" />
+          <span class="mono" id="volumeLabel" style="font-size: 11px; width: 32px; text-align: right;">78%</span>
+        </div>
+
+        <!-- Web MIDI Status Indicator -->
+        <div class="midi-status" id="midiStatusBadge" title="Conecta un teclado o piano digital MIDI por USB">
+          <span class="led" id="midiLed"></span>
+          <span id="midiStatusText">MIDI: En espera</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Studio Rack -->
+    <main class="rack-grid">
+      <!-- Left Column: Training Deck & Piano Keybed -->
+      <section class="rack-col" aria-label="Módulo de entrenamiento">
+        <div class="module-card">
+          <!-- Mode Switcher -->
+          <div class="mode-tabs" role="tablist" aria-label="Modos de entrenamiento">
+            <button type="button" class="mode-tab active" role="tab" aria-selected="true" data-mode="progressive" id="tabProgressive">
+              <div class="mode-tab-kicker"><span>Modo 01</span><span id="progCountTag">3/12</span></div>
+              <div class="mode-tab-name">Progresivo</div>
+            </button>
+            <button type="button" class="mode-tab" role="tab" aria-selected="false" data-mode="custom" id="tabCustom">
+              <div class="mode-tab-kicker"><span>Modo 02</span><span id="customCountTag">12/12</span></div>
+              <div class="mode-tab-name">Libre / Custom</div>
+            </button>
+            <button type="button" class="mode-tab" role="tab" aria-selected="false" data-mode="polyphonic" id="tabPolyphonic">
+              <div class="mode-tab-kicker"><span>Modo 03</span><span id="polyCountTag">2–3 Notas</span></div>
+              <div class="mode-tab-name">Polifónico</div>
+            </button>
+          </div>
+
+          <!-- Dynamic Mode Configuration Sub-panel -->
+          <div class="mode-config-panel" id="modeConfigPanel">
+            <!-- Filled dynamically per mode -->
+          </div>
+
+          <!-- Anti-Relative Pedagogy Controls -->
+          <div class="pedagogy-strip">
+            <div class="switch-toggle on" id="earWashToggle" role="switch" aria-checked="true" tabindex="0">
+              <div class="switch-box"><div class="switch-knob"></div></div>
+              <div>
+                <div class="switch-text">Ear Wash Anti-Relativo</div>
+                <div class="switch-sub">Limpieza tonal entre preguntas</div>
+              </div>
+            </div>
+
+            <div class="range-selectors">
+              <span>RANGO OCTAVAS:</span>
+              <select id="minOctaveSelect" class="hw-select" aria-label="Octava mínima">
+                <option value="2">C2</option>
+                <option value="3" selected>C3</option>
+                <option value="4">C4</option>
+              </select>
+              <span>&rarr;</span>
+              <select id="maxOctaveSelect" class="hw-select" aria-label="Octava máxima">
+                <option value="4">C4</option>
+                <option value="5" selected>C5</option>
+                <option value="6">C6</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Pitch Oscilloscope & Feedback Monitor -->
+          <div class="pitch-monitor">
+            <canvas id="scopeCanvas" width="640" height="180"></canvas>
+
+            <div class="monitor-top">
+              <div class="monitor-state-badge" id="monitorStateBadge">
+                <span class="led orange" id="monitorLed"></span>
+                <span id="monitorStateText">ESPERANDO INICIO</span>
+              </div>
+
+              <div class="reaction-readout">
+                <span id="instinctBadge" class="instinct-badge" style="display: none;">⚡ Respuesta instintiva</span>
+                <span id="reactionTimerText">-- ms</span>
+              </div>
+            </div>
+
+            <div class="monitor-center">
+              <div class="target-display">
+                <div class="target-note-big" id="targetNoteReadout">?</div>
+                <div class="target-freq-detail" id="targetFreqReadout">Pulsa repetir o responde en el teclado</div>
+              </div>
+
+              <div class="poly-slots" id="polySlotsContainer" style="display: none;"></div>
+            </div>
+
+            <div class="monitor-actions">
+              <div class="action-cluster">
+                <button type="button" class="hw-btn" id="repeatNoteBtn" title="Repetir sonido actual (Barra espaciadora)">
+                  <span>Repetir</span>
+                  <span class="kbd-hint">ESPACIO</span>
+                </button>
+
+                <button type="button" class="hw-btn compare" id="compareBothBtn" style="display: none;" title="Escuchar tu respuesta seguida de la nota correcta">
+                  <span>Comparar A &rarr; B</span>
+                </button>
+
+                <button type="button" class="hw-btn" id="playWrongBtn" style="display: none;"></button>
+                <button type="button" class="hw-btn" id="playCorrectBtn" style="display: none;"></button>
+              </div>
+
+              <div class="action-cluster">
+                <span class="feedback-message" id="feedbackSummaryText">Atajos: fila A–J y W–U</span>
+                <button type="button" class="hw-btn orange" id="nextTrialBtn" style="display: none;">
+                  <span>Siguiente</span>
+                  <span class="kbd-hint">ENTER</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Interactive 1-Octave Piano Keybed -->
+          <div class="keybed-header">
+            <div class="module-title" style="margin:0;">
+              <span>Teclado Cromático (1 Octava · Chroma)</span>
+            </div>
+
+            <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+              <div class="control-group" role="group" aria-label="Notación musical">
+                <span class="ctrl-label">Notas</span>
+                <button type="button" class="seg-btn active" data-notation="latin" id="notLatin">Do-Re-Mi</button>
+                <button type="button" class="seg-btn" data-notation="anglo" id="notAnglo">C-D-E</button>
+                <button type="button" class="seg-btn" data-notation="hidden" id="notHidden">Oculta</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="piano-chassis">
+            <div class="felt-strip" aria-hidden="true"></div>
+            <div class="piano-octave" id="pianoOctave" role="group" aria-label="Teclado de piano de Do a Si">
+              <!-- White keys -->
+              <button type="button" class="piano-key white" data-chroma="0" id="key-0">
+                <span class="key-note-label">Do</span>
+                <span class="key-shortcut">A</span>
+              </button>
+              <button type="button" class="piano-key white" data-chroma="2" id="key-2">
+                <span class="key-note-label">Re</span>
+                <span class="key-shortcut">S</span>
+              </button>
+              <button type="button" class="piano-key white" data-chroma="4" id="key-4">
+                <span class="key-note-label">Mi</span>
+                <span class="key-shortcut">D</span>
+              </button>
+              <button type="button" class="piano-key white" data-chroma="5" id="key-5">
+                <span class="key-note-label">Fa</span>
+                <span class="key-shortcut">F</span>
+              </button>
+              <button type="button" class="piano-key white" data-chroma="7" id="key-7">
+                <span class="key-note-label">Sol</span>
+                <span class="key-shortcut">G</span>
+              </button>
+              <button type="button" class="piano-key white" data-chroma="9" id="key-9">
+                <span class="key-note-label">La</span>
+                <span class="key-shortcut">H</span>
+              </button>
+              <button type="button" class="piano-key white" data-chroma="11" id="key-11">
+                <span class="key-note-label">Si</span>
+                <span class="key-shortcut">J</span>
+              </button>
+
+              <!-- Black keys -->
+              <button type="button" class="piano-key black" data-chroma="1" id="key-1">
+                <span class="key-note-label">Do#</span>
+                <span class="key-shortcut">W</span>
+              </button>
+              <button type="button" class="piano-key black" data-chroma="3" id="key-3">
+                <span class="key-note-label">Re#</span>
+                <span class="key-shortcut">E</span>
+              </button>
+              <button type="button" class="piano-key black" data-chroma="6" id="key-6">
+                <span class="key-note-label">Fa#</span>
+                <span class="key-shortcut">T</span>
+              </button>
+              <button type="button" class="piano-key black" data-chroma="8" id="key-8">
+                <span class="key-note-label">Sol#</span>
+                <span class="key-shortcut">Y</span>
+              </button>
+              <button type="button" class="piano-key black" data-chroma="10" id="key-10">
+                <span class="key-note-label">La#</span>
+                <span class="key-shortcut">U</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Column: Adaptive Telemetry, 12-Note Heatmap & Bias Detection -->
+      <aside class="rack-col" aria-label="Analíticas y progreso">
+        <div class="module-card">
+          <div class="module-header">
+            <div class="module-title">
+              <span class="led green"></span>
+              <span>Telemetría &amp; Repetición Adaptativa</span>
+            </div>
+            <button type="button" class="danger-btn" id="resetStatsBtn">Reiniciar progreso</button>
+          </div>
+
+          <!-- Global KPIs -->
+          <div class="kpi-grid">
+            <div class="kpi-box">
+              <div class="kpi-label">Acierto</div>
+              <div class="kpi-val" id="kpiAccuracy">0%</div>
+              <div class="kpi-sub" id="kpiTotalTrials">0 intentos</div>
+            </div>
+            <div class="kpi-box">
+              <div class="kpi-label">Racha</div>
+              <div class="kpi-val" id="kpiStreak">0</div>
+              <div class="kpi-sub" id="kpiBestStreak">Récord: 0</div>
+            </div>
+            <div class="kpi-box">
+              <div class="kpi-label">Reacción</div>
+              <div class="kpi-val" id="kpiAvgMs">--</div>
+              <div class="kpi-sub">Media global</div>
+            </div>
+            <div class="kpi-box">
+              <div class="kpi-label">Instintivas</div>
+              <div class="kpi-val" id="kpiInstinctPct">0%</div>
+              <div class="kpi-sub">&lt; 1500 ms</div>
+            </div>
+          </div>
+
+          <!-- 12-Note Mastery Heatmap -->
+          <div class="section-subtitle">
+            <span>Mapa de Calor por Nota (12 Chromas)</span>
+            <span class="heatmap-legend">
+              <span class="legend-dot" style="background: #ef4444;"></span>Bajo
+              <span class="legend-dot" style="background: #f59e0b;"></span>Medio
+              <span class="legend-dot" style="background: #22c55e;"></span>Dominio
+            </span>
+          </div>
+          <div class="heatmap-grid" id="heatmapGrid">
+            <!-- Rendered by JS -->
+          </div>
+
+          <!-- Bias & Semitone Drift Detector -->
+          <div class="section-subtitle">
+            <span>Detección de Sesgos y Confusiones</span>
+            <span class="mono" style="font-size: 10px; color: var(--text-muted);">Matriz 12×12</span>
+          </div>
+          <div class="bias-list" id="biasList">
+            <!-- Rendered by JS -->
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script>
+    (() => {
+      "use strict";
+
+      /* =====================================================================
+         1. MUSICAL CONSTANTS & PEDAGOGICAL ORDERING
+         ===================================================================== */
+      const CHROMA_LATIN = ["Do", "Do#", "Re", "Re#", "Mi", "Fa", "Fa#", "Sol", "Sol#", "La", "La#", "Si"];
+      const CHROMA_ANGLO = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+      const SHORTCUT_KEYS = {
+        "KeyA": 0,  // Do / C
+        "KeyW": 1,  // Do# / C#
+        "KeyS": 2,  // Re / D
+        "KeyE": 3,  // Re# / D#
+        "KeyD": 4,  // Mi / E
+        "KeyF": 5,  // Fa / F
+        "KeyT": 6,  // Fa# / F#
+        "KeyG": 7,  // Sol / G
+        "KeyY": 8,  // Sol# / G#
+        "KeyH": 9,  // La / A
+        "KeyU": 10, // La# / A#
+        "KeyJ": 11  // Si / B
+      };
+      const WHITE_CHROMAS = new Set([0, 2, 4, 5, 7, 9, 11]);
+      const BLACK_CHROMAS = new Set([1, 3, 6, 8, 10]);
+
+      // Dispersed non-triadic progressive unlock sequence starting with Do (0), Fa# (6), La (9)
+      const PROGRESSIVE_ORDER = [0, 6, 9, 3, 7, 2, 10, 4, 11, 5, 1, 8];
+      const LAYER_WINDOW_SIZE = 15;
+      const LAYER_PASS_THRESHOLD = 0.85;
+      const INSTINCT_MS = 1500;
+      const STORAGE_KEY = "ap12_absolute_pitch_v1";
+
+      // Strict Equal Temperament A4 = 440.00 Hz (MIDI 69)
+      function midiToFreq(midi) {
+        return 440.0 * Math.pow(2, (midi - 69) / 12);
+      }
+
+      function midiToOctave(midi) {
+        return Math.floor(midi / 12) - 1;
+      }
+
+      /* =====================================================================
+         2. REALISTIC WEB AUDIO PIANO & ANTI-RELATIVE EAR-WASH ENGINE
+         ===================================================================== */
+      class StudioAudioEngine {
+        constructor() {
+          this.ctx = null;
+          this.masterGain = null;
+          this.dryBus = null;
+          this.wetGain = null;
+          this.convolver = null;
+          this.compressor = null;
+          this.analyser = null;
+          this.pinkNoiseBuffer = null;
+          this.volume = 0.78;
+          this.timbre = "acoustic"; // 'acoustic' | 'electric' | 'pure'
+          this.activeNodes = new Set();
+        }
+
+        async init() {
+          if (!this.ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            this.ctx = new AudioCtx({ latencyHint: "interactive" });
+
+            this.dryBus = this.ctx.createGain();
+            this.wetGain = this.ctx.createGain();
+            this.convolver = this.ctx.createConvolver();
+            this.convolver.buffer = this._buildStudioRoomIR(1.42);
+
+            // Subtle high-pass to keep sub-DC mud out
+            const dcBlocker = this.ctx.createBiquadFilter();
+            dcBlocker.type = "highpass";
+            dcBlocker.frequency.value = 24;
+
+            // Transparent studio limiter/compressor for polyphonic headroom
+            this.compressor = this.ctx.createDynamicsCompressor();
+            this.compressor.threshold.value = -14;
+            this.compressor.knee.value = 10;
+            this.compressor.ratio.value = 4.5;
+            this.compressor.attack.value = 0.002;
+            this.compressor.release.value = 0.16;
+
+            this.masterGain = this.ctx.createGain();
+            this.masterGain.gain.value = this.volume;
+
+            this.analyser = this.ctx.createAnalyser();
+            this.analyser.fftSize = 1024;
+            this.analyser.smoothingTimeConstant = 0.82;
+
+            this.dryBus.connect(dcBlocker);
+            this.convolver.connect(this.wetGain);
+            this.wetGain.connect(dcBlocker);
+            dcBlocker.connect(this.compressor);
+            this.compressor.connect(this.masterGain);
+            this.masterGain.connect(this.analyser);
+            this.analyser.connect(this.ctx.destination);
+
+            this.pinkNoiseBuffer = this._buildPinkNoiseBuffer(2.2);
+            this._updateReverbSend();
+          }
+
+          if (this.ctx.state === "suspended") {
+            await this.ctx.resume();
+          }
+        }
+
+        setVolume(val01) {
+          this.volume = Math.max(0, Math.min(1, val01));
+          if (this.masterGain && this.ctx) {
+            this.masterGain.gain.setTargetAtTime(this.volume, this.ctx.currentTime, 0.015);
+          }
+        }
+
+        setTimbre(mode) {
+          this.timbre = mode;
+          this._updateReverbSend();
+        }
+
+        _updateReverbSend() {
+          if (!this.wetGain || !this.ctx) return;
+          const sendLevel = this.timbre === "acoustic" ? 0.21 : this.timbre === "electric" ? 0.16 : 0.06;
+          this.wetGain.gain.setTargetAtTime(sendLevel, this.ctx.currentTime, 0.02);
+        }
+
+        _buildStudioRoomIR(durationSec) {
+          const sr = this.ctx.sampleRate;
+          const len = Math.floor(sr * durationSec);
+          const buffer = this.ctx.createBuffer(2, len, sr);
+          const earlyDelaysMs = [9, 16, 23, 34, 47, 61];
+          const earlyGains = [0.35, 0.28, 0.22, 0.17, 0.13, 0.1];
+
+          for (let ch = 0; ch < 2; ch++) {
+            const data = buffer.getChannelData(ch);
+            let lp = 0;
+            for (let i = 0; i < len; i++) {
+              const t = i / sr;
+              // Warm diffuse decay with progressive HF air absorption
+              const white = Math.random() * 2 - 1;
+              const damp = Math.max(0.12, 0.58 - t * 0.32);
+              lp = lp + damp * (white - lp);
+              const env = Math.pow(1 - i / len, 2.7) * Math.exp(-t * 2.4);
+              data[i] = lp * env * 0.55;
+            }
+            // Add discrete early wooden wall reflections
+            for (let e = 0; e < earlyDelaysMs.length; e++) {
+              const offset = Math.floor(((earlyDelaysMs[e] + ch * 1.9) / 1000) * sr);
+              if (offset < len) {
+                data[offset] += (e % 2 === 0 ? 1 : -1) * earlyGains[e];
+              }
+            }
+          }
+          return buffer;
+        }
+
+        _buildPinkNoiseBuffer(durationSec) {
+          const sr = this.ctx.sampleRate;
+          const len = Math.floor(sr * durationSec);
+          const buffer = this.ctx.createBuffer(1, len, sr);
+          const out = buffer.getChannelData(0);
+          let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+          for (let i = 0; i < len; i++) {
+            const white = Math.random() * 2 - 1;
+            b0 = 0.99886 * b0 + white * 0.0555179;
+            b1 = 0.99332 * b1 + white * 0.0750759;
+            b2 = 0.96900 * b2 + white * 0.1538520;
+            b3 = 0.86650 * b3 + white * 0.3104856;
+            b4 = 0.55000 * b4 + white * 0.5329522;
+            b5 = -0.7616 * b5 - white * 0.0168980;
+            out[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.045;
+            b6 = white * 0.115926;
+          }
+          return buffer;
+        }
+
+        stopAllVoices() {
+          if (!this.ctx) return;
+          const now = this.ctx.currentTime;
+          for (const voiceGain of this.activeNodes) {
+            try {
+              voiceGain.gain.cancelScheduledValues(now);
+              voiceGain.gain.setTargetAtTime(0.0001, now, 0.025);
+            } catch (_) {}
+          }
+          this.activeNodes.clear();
+        }
+
+        async playMidiNotes(midiNotes, options = {}) {
+          await this.init();
+          if (options.exclusive !== false) {
+            this.stopAllVoices();
+          }
+          const duration = options.duration || 1.95;
+          const polyScale = midiNotes.length > 1 ? 1 / Math.sqrt(midiNotes.length * 0.88) : 1.0;
+          const baseStart = this.ctx.currentTime + (options.delay || 0.008);
+
+          midiNotes.forEach((midi, idx) => {
+            // Subtle 4ms humanization stagger on chords if polyphonic
+            const humanOffset = midiNotes.length > 1 ? idx * 0.004 : 0;
+            const velocity = (options.velocity || 0.82) * polyScale;
+            if (this.timbre === "acoustic") {
+              this._triggerAcousticGrand(midi, baseStart + humanOffset, duration, velocity);
+            } else if (this.timbre === "electric") {
+              this._triggerElectricPiano(midi, baseStart + humanOffset, duration, velocity);
+            } else {
+              this._triggerPureWave(midi, baseStart + humanOffset, duration, velocity);
+            }
+          });
+        }
+
+        _registerVoice(voiceBus, stopTime) {
+          this.activeNodes.add(voiceBus);
+          const ms = Math.max(100, (stopTime - this.ctx.currentTime) * 1000 + 80);
+          setTimeout(() => {
+            this.activeNodes.delete(voiceBus);
+            try { voiceBus.disconnect(); } catch (_) {}
+          }, ms);
+        }
+
+        /* --- Timbre 1: Realistic Acoustic Grand Piano --- */
+        _triggerAcousticGrand(midi, startTime, duration, velocity) {
+          const ctx = this.ctx;
+          const f0 = midiToFreq(midi);
+          const nyquistLimit = ctx.sampleRate * 0.44;
+
+          // Register scaling (0 at C2=36, 1 at C6=84)
+          const reg = Math.max(0, Math.min(1, (midi - 36) / 48));
+          const naturalDecay = 3.1 - reg * 1.85; // Bass rings longer than treble
+          const endTime = startTime + Math.max(duration, naturalDecay * 0.72) + 0.4;
+
+          // Stiff-string inharmonicity B (k=1 stays strictly at exact 440Hz 12-TET!)
+          const B = 0.000075 * Math.exp((midi - 36) * 0.043);
+
+          const voiceBus = ctx.createGain();
+          voiceBus.gain.setValueAtTime(0.0001, startTime);
+          voiceBus.gain.linearRampToValueAtTime(velocity * 0.62, startTime + 0.0035);
+          voiceBus.gain.exponentialRampToValueAtTime(velocity * 0.34, startTime + 0.14);
+          voiceBus.gain.exponentialRampToValueAtTime(0.0001, endTime);
+
+          // Dynamic soundboard lowpass filter (bright hammer strike -> warm wooden sustain)
+          const bodyFilter = ctx.createBiquadFilter();
+          bodyFilter.type = "lowpass";
+          const peakCutoff = Math.min(nyquistLimit, f0 * (11.5 - reg * 4.2));
+          const sustainCutoff = Math.min(nyquistLimit, Math.max(f0 * 2.3, f0 * (4.8 - reg * 1.6)));
+          bodyFilter.frequency.setValueAtTime(peakCutoff, startTime);
+          bodyFilter.frequency.exponentialRampToValueAtTime(sustainCutoff, startTime + 0.36);
+          bodyFilter.Q.value = 0.7;
+
+          bodyFilter.connect(voiceBus);
+          voiceBus.connect(this.dryBus);
+          voiceBus.connect(this.convolver);
+
+          // Additive harmonic series with authentic piano partial weights
+          const partialWeights = [1.00, 0.56, 0.33, 0.21, 0.14, 0.095, 0.062, 0.042, 0.026, 0.016];
+          const maxPartials = midi < 50 ? 10 : midi < 66 ? 8 : 5;
+
+          for (let i = 0; i < maxPartials; i++) {
+            const k = i + 1;
+            const fk = k * f0 * Math.sqrt(1 + B * (k * k - 1));
+            if (fk >= nyquistLimit) break;
+
+            const osc = ctx.createOscillator();
+            osc.type = "sine";
+            osc.frequency.setValueAtTime(fk, startTime);
+
+            const pGain = ctx.createGain();
+            // Higher partials decay noticeably faster than fundamental
+            const partialAmp = partialWeights[i] * Math.pow(1 - reg * 0.32, i * 0.45);
+            const partialDecay = Math.max(0.14, naturalDecay / (1 + i * 0.62));
+
+            pGain.gain.setValueAtTime(partialAmp, startTime);
+            pGain.gain.exponentialRampToValueAtTime(0.0001, startTime + partialDecay);
+
+            osc.connect(pGain);
+            pGain.connect(bodyFilter);
+            osc.start(startTime);
+            osc.stop(Math.min(endTime, startTime + partialDecay + 0.05));
+          }
+
+          // Stereo Tricordio (subtle unison string detuning L/R on fundamental & 2nd partial)
+          const detuneCents = midi < 48 ? 1.1 : 1.75;
+          [-1, 1].forEach((side) => {
+            const panner = ctx.createStereoPanner();
+            panner.pan.setValueAtTime(side * 0.34, startTime);
+
+            const uniOsc = ctx.createOscillator();
+            uniOsc.type = "triangle";
+            uniOsc.frequency.setValueAtTime(f0, startTime);
+            uniOsc.detune.setValueAtTime(side * detuneCents, startTime);
+
+            const uniGain = ctx.createGain();
+            uniGain.gain.setValueAtTime(0.16, startTime);
+            uniGain.gain.exponentialRampToValueAtTime(0.0001, startTime + naturalDecay * 0.85);
+
+            uniOsc.connect(uniGain);
+            uniGain.connect(panner);
+            panner.connect(bodyFilter);
+            uniOsc.start(startTime);
+            uniOsc.stop(endTime);
+          });
+
+          // Felt Hammer Strike Transient + Keybed Woody Thump
+          if (this.pinkNoiseBuffer) {
+            const noise = ctx.createBufferSource();
+            noise.buffer = this.pinkNoiseBuffer;
+
+            const hammerFilter = ctx.createBiquadFilter();
+            hammerFilter.type = "bandpass";
+            hammerFilter.frequency.setValueAtTime(Math.min(4600, Math.max(420, f0 * 3.1)), startTime);
+            hammerFilter.Q.value = 1.4;
+
+            const hammerGain = ctx.createGain();
+            hammerGain.gain.setValueAtTime(0.0001, startTime);
+            hammerGain.gain.linearRampToValueAtTime(0.26, startTime + 0.002);
+            hammerGain.gain.exponentialRampToValueAtTime(0.0001, startTime + 0.028);
+
+            noise.connect(hammerFilter);
+            hammerFilter.connect(hammerGain);
+            hammerGain.connect(bodyFilter);
+            noise.start(startTime, Math.random() * 0.8, 0.045);
+          }
+
+          // Subtle wooden soundboard knock
+          const thudOsc = ctx.createOscillator();
+          thudOsc.type = "sine";
+          thudOsc.frequency.setValueAtTime(142, startTime);
+          thudOsc.frequency.exponentialRampToValueAtTime(68, startTime + 0.028);
+          const thudGain = ctx.createGain();
+          thudGain.gain.setValueAtTime(0.09, startTime);
+          thudGain.gain.exponentialRampToValueAtTime(0.0001, startTime + 0.032);
+          thudOsc.connect(thudGain);
+          thudGain.connect(bodyFilter);
+          thudOsc.start(startTime);
+          thudOsc.stop(startTime + 0.036);
+
+          this._registerVoice(voiceBus, endTime);
+        }
+
+        /* --- Timbre 2: Vintage Studio Electric Piano (Rhodes Tine) --- */
+        _triggerElectricPiano(midi, startTime, duration, velocity) {
+          const ctx = this.ctx;
+          const f0 = midiToFreq(midi);
+          const endTime = startTime + duration + 0.35;
+
+          const voiceBus = ctx.createGain();
+          voiceBus.gain.setValueAtTime(0.0001, startTime);
+          voiceBus.gain.linearRampToValueAtTime(velocity * 0.52, startTime + 0.005);
+          voiceBus.gain.exponentialRampToValueAtTime(velocity * 0.28, startTime + 0.22);
+          voiceBus.gain.exponentialRampToValueAtTime(0.0001, endTime);
+
+          // Warm fundamental + 2nd harmonic bark
+          const carrier = ctx.createOscillator();
+          carrier.type = "sine";
+          carrier.frequency.setValueAtTime(f0, startTime);
+
+          const body = ctx.createOscillator();
+          body.type = "triangle";
+          body.frequency.setValueAtTime(f0 * 2, startTime);
+          const bodyGain = ctx.createGain();
+          bodyGain.gain.setValueAtTime(0.14, startTime);
+          bodyGain.gain.exponentialRampToValueAtTime(0.001, startTime + 0.45);
+
+          // Signature bell tine overtone (7th harmonic fast decay)
+          const tineFreq = f0 * 7;
+          if (tineFreq < ctx.sampleRate * 0.43) {
+            const tine = ctx.createOscillator();
+            tine.type = "sine";
+            tine.frequency.setValueAtTime(tineFreq, startTime);
+            const tineGain = ctx.createGain();
+            tineGain.gain.setValueAtTime(0.15, startTime);
+            tineGain.gain.exponentialRampToValueAtTime(0.0001, startTime + 0.16);
+            tine.connect(tineGain);
+            tineGain.connect(voiceBus);
+            tine.start(startTime);
+            tine.stop(startTime + 0.18);
+          }
+
+          // Stereo chorus detuned layer
+          const chorusOsc = ctx.createOscillator();
+          chorusOsc.type = "sine";
+          chorusOsc.frequency.setValueAtTime(f0, startTime);
+          chorusOsc.detune.setValueAtTime(4.2, startTime);
+          const chorusGain = ctx.createGain();
+          chorusGain.gain.value = 0.35;
+          const panner = ctx.createStereoPanner();
+          panner.pan.value = 0.35;
+
+          carrier.connect(voiceBus);
+          body.connect(bodyGain);
+          bodyGain.connect(voiceBus);
+          chorusOsc.connect(chorusGain);
+          chorusGain.connect(panner);
+          panner.connect(voiceBus);
+
+          voiceBus.connect(this.dryBus);
+          voiceBus.connect(this.convolver);
+
+          carrier.start(startTime);
+          body.start(startTime);
+          chorusOsc.start(startTime);
+          carrier.stop(endTime);
+          body.stop(endTime);
+          chorusOsc.stop(endTime);
+
+          this._registerVoice(voiceBus, endTime);
+        }
+
+        /* --- Timbre 3: Pure Reference Wave (Zero Timbral Cues) --- */
+        _triggerPureWave(midi, startTime, duration, velocity) {
+          const ctx = this.ctx;
+          const f0 = midiToFreq(midi);
+          const endTime = startTime + duration * 0.85;
+
+          const voiceBus = ctx.createGain();
+          voiceBus.gain.setValueAtTime(0.0001, startTime);
+          // Clickless 12ms smooth attack
+          voiceBus.gain.linearRampToValueAtTime(velocity * 0.46, startTime + 0.012);
+          voiceBus.gain.setValueAtTime(velocity * 0.42, startTime + duration * 0.45);
+          voiceBus.gain.exponentialRampToValueAtTime(0.0001, endTime);
+
+          const osc = ctx.createOscillator();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(f0, startTime);
+
+          osc.connect(voiceBus);
+          voiceBus.connect(this.dryBus);
+          voiceBus.connect(this.convolver);
+
+          osc.start(startTime);
+          osc.stop(endTime + 0.02);
+
+          this._registerVoice(voiceBus, endTime);
+        }
+
+        /* --- Anti-Relative Ear Wash (Pink Noise Filter Sweep + Microtonal Scatter) --- */
+        async playEarWash() {
+          await this.init();
+          this.stopAllVoices();
+          const ctx = this.ctx;
+          const now = ctx.currentTime + 0.01;
+          const washDur = 0.46;
+
+          const washBus = ctx.createGain();
+          washBus.gain.setValueAtTime(0.0001, now);
+          washBus.gain.linearRampToValueAtTime(0.24, now + 0.07);
+          washBus.gain.setValueAtTime(0.22, now + washDur - 0.12);
+          washBus.gain.exponentialRampToValueAtTime(0.0001, now + washDur);
+
+          // Band-swept pink noise to reset spectral echoic trace
+          if (this.pinkNoiseBuffer) {
+            const noiseSrc = ctx.createBufferSource();
+            noiseSrc.buffer = this.pinkNoiseBuffer;
+
+            const sweepFilter = ctx.createBiquadFilter();
+            sweepFilter.type = "bandpass";
+            sweepFilter.Q.value = 1.15;
+            sweepFilter.frequency.setValueAtTime(280, now);
+            sweepFilter.frequency.exponentialRampToValueAtTime(1850, now + washDur * 0.55);
+            sweepFilter.frequency.exponentialRampToValueAtTime(410, now + washDur);
+
+            noiseSrc.connect(sweepFilter);
+            sweepFilter.connect(washBus);
+            noiseSrc.start(now, Math.random() * 1.1, washDur + 0.05);
+          }
+
+          // 5 non-12TET microtonal droplets so no diatonic tonic survives in working memory
+          for (let i = 0; i < 5; i++) {
+            const t0 = now + i * 0.072;
+            // Random non-equal-tempered frequency between 210 Hz and 1320 Hz
+            const randFreq = 210 * Math.pow(6.28, Math.random());
+            const blip = ctx.createOscillator();
+            blip.type = "sine";
+            blip.frequency.setValueAtTime(randFreq, t0);
+            blip.frequency.exponentialRampToValueAtTime(randFreq * (Math.random() > 0.5 ? 1.07 : 0.93), t0 + 0.065);
+
+            const blipGain = ctx.createGain();
+            blipGain.gain.setValueAtTime(0.0001, t0);
+            blipGain.gain.linearRampToValueAtTime(0.065, t0 + 0.01);
+            blipGain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.068);
+
+            const pan = ctx.createStereoPanner();
+            pan.pan.value = (Math.random() * 1.4) - 0.7;
+
+            blip.connect(blipGain);
+            blipGain.connect(pan);
+            pan.connect(washBus);
+            blip.start(t0);
+            blip.stop(t0 + 0.072);
+          }
+
+          washBus.connect(this.dryBus);
+          this._registerVoice(washBus, now + washDur + 0.05);
+
+          return new Promise((resolve) => {
+            setTimeout(resolve, Math.round((washDur + 0.22) * 1000));
+          });
+        }
+      }
+
+      /* =====================================================================
+         3. STATE MANAGEMENT, ADAPTIVE SPACED REPETITION & ANALYTICS
+         ===================================================================== */
+      function createDefaultState() {
+        const perNote = Array.from({ length: 12 }, () => ({
+          attempts: 0,
+          correct: 0,
+          totalMs: 0,
+          instinctHits: 0,
+          ewmaAcc: 0.5,
+          ewmaMs: 2000
+        }));
+
+        const confusion = Array.from({ length: 12 }, () => Array(12).fill(0));
+
+        return {
+          settings: {
+            mode: "progressive", // 'progressive' | 'custom' | 'polyphonic'
+            timbre: "acoustic",
+            volume: 0.78,
+            earWash: true,
+            minOctave: 3,
+            maxOctave: 5,
+            notation: "latin", // 'latin' | 'anglo' | 'hidden'
+            polyCount: 2       // 2 | 3 | 0 (0 = mixed 2-3)
+          },
+          progressive: {
+            unlockedCount: 3,
+            layerWindow: [] // booleans of attempts in current layer (max 15)
+          },
+          customNotes: Array(12).fill(true),
+          stats: {
+            totalAttempts: 0,
+            totalCorrect: 0,
+            currentStreak: 0,
+            bestStreak: 0,
+            totalReactionMs: 0,
+            reactionCount: 0,
+            instinctCount: 0,
+            perNote,
+            confusion
+          }
+        };
+      }
+
+      function loadState() {
+        const fallback = createDefaultState();
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return fallback;
+          const parsed = JSON.parse(raw);
+          return {
+            settings: { ...fallback.settings, ...(parsed.settings || {}) },
+            progressive: {
+              unlockedCount: Math.max(3, Math.min(12, parsed.progressive?.unlockedCount || 3)),
+              layerWindow: Array.isArray(parsed.progressive?.layerWindow)
+                ? parsed.progressive.layerWindow.slice(-LAYER_WINDOW_SIZE)
+                : []
+            },
+            customNotes: Array.isArray(parsed.customNotes) && parsed.customNotes.length === 12
+              ? parsed.customNotes.map(Boolean)
+              : fallback.customNotes,
+            stats: {
+              ...fallback.stats,
+              ...(parsed.stats || {}),
+              perNote: Array.isArray(parsed.stats?.perNote) && parsed.stats.perNote.length === 12
+                ? parsed.stats.perNote.map((n, i) => ({ ...fallback.stats.perNote[i], ...n }))
+                : fallback.stats.perNote,
+              confusion: Array.isArray(parsed.stats?.confusion) && parsed.stats.confusion.length === 12
+                ? parsed.stats.confusion
+                : fallback.stats.confusion
+            }
+          };
+        } catch (_) {
+          return fallback;
+        }
+      }
+
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch (_) {}
+      }
+
+      let state = loadState();
+      const audio = new StudioAudioEngine();
+
+      // Runtime session trial variables
+      const runtime = {
+        started: false,
+        phase: "idle", // 'idle' | 'washing' | 'awaiting' | 'review'
+        targetMidis: [],
+        targetChromas: [],
+        selectedPolyChromas: [],
+        wrongChroma: null,
+        noteOnsetPerfMs: 0,
+        lastReactionMs: null,
+        lastOctave: null,
+        lastPrimaryChroma: null,
+        trialToken: 0,
+        resetConfirmTimer: null,
+        toastTimer: null
+      };
+
+      /* =====================================================================
+         4. PEDAGOGICAL HELPERS (NOTE NAMING, POOL, ADAPTIVE WEIGHTS, OCTAVES)
+         ===================================================================== */
+      function formatChroma(chroma, forceVisible = false) {
+        const mode = state.settings.notation;
+        if (mode === "hidden" && !forceVisible) return "•";
+        const table = mode === "anglo" ? CHROMA_ANGLO : CHROMA_LATIN;
+        return table[((chroma % 12) + 12) % 12];
+      }
+
+      function formatChromaVisible(chroma) {
+        const table = state.settings.notation === "anglo" ? CHROMA_ANGLO : CHROMA_LATIN;
+        return table[((chroma % 12) + 12) % 12];
+      }
+
+      function formatMidiNote(midi) {
+        const chroma = ((midi % 12) + 12) % 12;
+        const oct = midiToOctave(midi);
+        return `${formatChromaVisible(chroma)}${oct}`;
+      }
+
+      function getActiveChromaPool() {
+        const mode = state.settings.mode;
+        if (mode === "progressive") {
+          return PROGRESSIVE_ORDER.slice(0, state.progressive.unlockedCount);
+        }
+        if (mode === "custom") {
+          const active = [];
+          state.customNotes.forEach((on, idx) => {
+            if (on) active.push(idx);
+          });
+          return active.length >= 2 ? active : [0, 6, 9];
+        }
+        // Polyphonic uses all 12 chromatic pitch classes
+        return [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+      }
+
+      // Adaptive spaced repetition sampler: prioritizes higher miss rate, slower reaction time, and unseen notes
+      function pickAdaptiveChroma(pool, excludedSet = new Set()) {
+        const candidates = pool.filter((c) => !excludedSet.has(c));
+        if (candidates.length === 0) return pool[0];
+
+        const weights = candidates.map((c) => {
+          const st = state.stats.perNote[c];
+          let w = 1.0;
+          if (st.attempts === 0) {
+            w = 3.5; // High initial discovery priority for newly unlocked notes
+          } else {
+            const acc = st.correct / st.attempts;
+            const blendedError = 0.55 * (1 - st.ewmaAcc) + 0.45 * (1 - acc);
+            const avgMs = st.totalMs / st.attempts;
+            const blendedMs = 0.6 * st.ewmaMs + 0.4 * avgMs;
+            const slowFactor = Math.max(0, Math.min(1.8, (blendedMs - 1150) / 1350));
+            const lowSampleBoost = st.attempts < 6 ? (6 - st.attempts) * 0.25 : 0;
+            w = 1.0 + blendedError * 3.9 + slowFactor * 1.45 + lowSampleBoost;
+          }
+
+          // Dampen immediate exact pitch-class repeat while still keeping ~7% chance so user cannot eliminate it
+          if (c === runtime.lastPrimaryChroma && candidates.length > 2) {
+            w *= 0.2;
+          }
+          return w;
+        });
+
+        const totalWeight = weights.reduce((acc, v) => acc + v, 0);
+        let r = Math.random() * totalWeight;
+        for (let i = 0; i < candidates.length; i++) {
+          r -= weights[i];
+          if (r <= 0) return candidates[i];
+        }
+        return candidates[candidates.length - 1];
+      }
+
+      // Mandatory octave jump selector within configured [C{min} .. C{max}]
+      function pickMidiWithOctaveJump(chroma) {
+        const minMidi = (state.settings.minOctave + 1) * 12; // e.g. C3 = 48
+        const maxMidi = (state.settings.maxOctave + 1) * 12; // e.g. C5 = 72
+        const validMidis = [];
+
+        for (let m = minMidi; m <= maxMidi; m++) {
+          if (m % 12 === chroma) {
+            validMidis.push(m);
+          }
+        }
+
+        // Fallback safety if bounds were tight
+        if (validMidis.length === 0) {
+          validMidis.push(48 + chroma, 60 + chroma);
+        }
+
+        // Enforce octave jump relative to previous trial whenever >= 2 octaves exist
+        if (validMidis.length > 1 && runtime.lastOctave !== null) {
+          const jumped = validMidis.filter((m) => midiToOctave(m) !== runtime.lastOctave);
+          if (jumped.length > 0) {
+            return jumped[Math.floor(Math.random() * jumped.length)];
+          }
+        }
+
+        return validMidis[Math.floor(Math.random() * validMidis.length)];
+      }
+
+      function buildPolyphonicVoicing(count) {
+        const pool = getActiveChromaPool();
+        const chosenChromas = [];
+        const used = new Set();
+
+        for (let i = 0; i < count; i++) {
+          const c = pickAdaptiveChroma(pool, used);
+          chosenChromas.push(c);
+          used.add(c);
+        }
+
+        const minMidi = Math.max(43, (state.settings.minOctave + 1) * 12); // Avoid muddy bass clusters below G2
+        const maxMidi = (state.settings.maxOctave + 1) * 12;
+
+        const midis = [];
+        for (const c of chosenChromas) {
+          const options = [];
+          for (let m = minMidi; m <= maxMidi; m++) {
+            if (m % 12 === c) options.push(m);
+          }
+          const picked = options.length > 0
+            ? options[Math.floor(Math.random() * options.length)]
+            : 60 + c;
+          midis.push(picked);
+        }
+
+        midis.sort((a, b) => a - b);
+        // Prevent overly muddy 1-semitone low-register clashes by bumping upper note an octave if within range
+        for (let i = 1; i < midis.length; i++) {
+          if (midis[i] - midis[i - 1] <= 2 && midis[i] < 58 && midis[i] + 12 <= maxMidi + 5) {
+            midis[i] += 12;
+          }
+        }
+        midis.sort((a, b) => a - b);
+
+        return {
+          midis,
+          chromas: midis.map((m) => m % 12)
+        };
+      }
+
+      /* =====================================================================
+         5. TRIAL FLOW, RESPONSE EVALUATION & FEEDBACK
+         ===================================================================== */
+      async function startNextTrial(skipEarWash = false) {
+        if (!runtime.started) return;
+        const myToken = ++runtime.trialToken;
+
+        clearKeyFeedbackClasses();
+        hideComparisonControls();
+        runtime.wrongChroma = null;
+        runtime.selectedPolyChromas = [];
+        runtime.lastReactionMs = null;
+
+        document.getElementById("targetNoteReadout").textContent = "?";
+        document.getElementById("instinctBadge").style.display = "none";
+        document.getElementById("reactionTimerText").textContent = "-- ms";
+        document.getElementById("nextTrialBtn").style.display = "none";
+
+        // 1. Optional Anti-Relative Ear Wash between questions
+        if (state.settings.earWash && !skipEarWash && state.stats.totalAttempts > 0) {
+          runtime.phase = "washing";
+          setMonitorBadge("washing", "EAR WASH · LIMPIANDO MEMORIA TONAL");
+          document.getElementById("targetFreqReadout").textContent = "Barrido atonal anti-relativo activo...";
+          document.getElementById("feedbackSummaryText").textContent = "Espera a la siguiente nota...";
+          await audio.playEarWash();
+          if (myToken !== runtime.trialToken) return;
+        }
+
+        // 2. Select target note(s) using adaptive spaced repetition + mandatory octave jump
+        if (state.settings.mode === "polyphonic") {
+          const count = state.settings.polyCount === 0
+            ? (Math.random() < 0.5 ? 2 : 3)
+            : state.settings.polyCount;
+          const voicing = buildPolyphonicVoicing(count);
+          runtime.targetMidis = voicing.midis;
+          runtime.targetChromas = voicing.chromas;
+          runtime.lastPrimaryChroma = voicing.chromas[0];
+          runtime.lastOctave = midiToOctave(voicing.midis[0]);
+          renderPolySlots();
+        } else {
+          const pool = getActiveChromaPool();
+          const targetChroma = pickAdaptiveChroma(pool);
+          const targetMidi = pickMidiWithOctaveJump(targetChroma);
+          runtime.targetMidis = [targetMidi];
+          runtime.targetChromas = [targetChroma];
+          runtime.lastPrimaryChroma = targetChroma;
+          runtime.lastOctave = midiToOctave(targetMidi);
+          document.getElementById("polySlotsContainer").style.display = "none";
+        }
+
+        // 3. Play target & arm millisecond reaction timer
+        runtime.phase = "awaiting";
+        setMonitorBadge("listening", state.settings.mode === "polyphonic"
+          ? `ESCUCHANDO · IDENTIFICA ${runtime.targetChromas.length} NOTAS`
+          : "ESCUCHANDO · IDENTIFICA LA NOTA");
+
+        document.getElementById("targetFreqReadout").textContent =
+          `Rango activo C${state.settings.minOctave}–C${state.settings.maxOctave} · Salto de octava`;
+        document.getElementById("feedbackSummaryText").textContent =
+          state.settings.mode === "polyphonic"
+            ? `Selecciona las ${runtime.targetChromas.length} notas que suenan`
+            : "Responde con clic, teclado (A–J / W–U) o MIDI";
+
+        await audio.playMidiNotes(runtime.targetMidis, { duration: 2.0 });
+        if (myToken !== runtime.trialToken) return;
+        runtime.noteOnsetPerfMs = performance.now();
+      }
+
+      function handleChromaInput(chroma) {
+        if (!runtime.started) return;
+
+        // Visual key press pulse
+        const keyEl = document.getElementById(`key-${chroma}`);
+        if (keyEl) {
+          keyEl.classList.add("pressed");
+          setTimeout(() => keyEl.classList.remove("pressed"), 130);
+        }
+
+        // During review state, clicking any piano key lets the user audition that note in the target's octave!
+        if (runtime.phase === "review") {
+          const refOctave = runtime.targetMidis.length > 0 ? midiToOctave(runtime.targetMidis[0]) : 4;
+          const auditionMidi = (refOctave + 1) * 12 + chroma;
+          audio.playMidiNotes([auditionMidi], { duration: 1.3 });
+          return;
+        }
+
+        if (runtime.phase !== "awaiting") return;
+
+        // Ignore locked notes in progressive/custom modes so stray key hits don't corrupt stats
+        const activePool = getActiveChromaPool();
+        if (state.settings.mode !== "polyphonic" && !activePool.includes(chroma)) {
+          document.getElementById("feedbackSummaryText").textContent =
+            `${formatChromaVisible(chroma)} está bloqueada en este nivel`;
+          return;
+        }
+
+        if (state.settings.mode === "polyphonic") {
+          handlePolyphonicSelection(chroma);
+        } else {
+          evaluateSingleResponse(chroma);
+        }
+      }
+
+      function evaluateSingleResponse(guessedChroma) {
+        const reactionMs = Math.max(40, Math.round(performance.now() - runtime.noteOnsetPerfMs));
+        runtime.lastReactionMs = reactionMs;
+        runtime.phase = "review";
+
+        const targetChroma = runtime.targetChromas[0];
+        const targetMidi = runtime.targetMidis[0];
+        const isCorrect = guessedChroma === targetChroma;
+        const isInstinctive = isCorrect && reactionMs < INSTINCT_MS;
+
+        // Record global & per-note stats
+        recordAttemptStats(targetChroma, guessedChroma, isCorrect, reactionMs);
+
+        // Display exact note + Hz telemetry
+        const freqHz = midiToFreq(targetMidi).toFixed(2);
+        document.getElementById("targetNoteReadout").textContent = formatMidiNote(targetMidi);
+        document.getElementById("targetFreqReadout").textContent = `${freqHz} Hz · MIDI ${targetMidi}`;
+        document.getElementById("reactionTimerText").textContent = `${reactionMs} ms`;
+        document.getElementById("instinctBadge").style.display = isInstinctive ? "inline-block" : "none";
+
+        const targetKey = document.getElementById(`key-${targetChroma}`);
+        const guessedKey = document.getElementById(`key-${guessedChroma}`);
+
+        if (isCorrect) {
+          if (targetKey) targetKey.classList.add("state-correct");
+          setMonitorBadge("correct", isInstinctive ? "ACIERTO INSTINTIVO (< 1.5s)" : "ACIERTO");
+          document.getElementById("feedbackSummaryText").textContent = isInstinctive
+            ? `Reconocimiento directo en ${(reactionMs / 1000).toFixed(2)}s`
+            : `Correcto (${(reactionMs / 1000).toFixed(2)}s — busca bajar de 1.5s)`;
+
+          const unlockedNew = checkProgressiveUnlock(true);
+          saveState();
+          renderAllAnalytics();
+          renderModeConfig();
+
+          const myToken = runtime.trialToken;
+          setTimeout(() => {
+            if (runtime.trialToken === myToken) {
+              startNextTrial(false);
+            }
+          }, unlockedNew ? 1650 : 920);
+        } else {
+          runtime.wrongChroma = guessedChroma;
+          if (guessedKey) guessedKey.classList.add("state-wrong");
+          if (targetKey) targetKey.classList.add("state-correct");
+
+          setMonitorBadge("wrong", "FALLO · COMPARA AMBAS ALTURAS");
+          const semitoneDiff = ((guessedChroma - targetChroma + 18) % 12) - 6;
+          const diffLabel = semitoneDiff > 0 ? `+${semitoneDiff} st` : `${semitoneDiff} st`;
+          document.getElementById("feedbackSummaryText").textContent =
+            `Pulsaste ${formatChromaVisible(guessedChroma)} (${diffLabel}). Era ${formatChromaVisible(targetChroma)}.`;
+
+          checkProgressiveUnlock(false);
+          saveState();
+          renderAllAnalytics();
+          renderModeConfig();
+          showComparisonControls(guessedChroma, targetChroma, targetMidi);
+        }
+      }
+
+      function handlePolyphonicSelection(chroma) {
+        // Toggle off if already selected before completion
+        const existingIdx = runtime.selectedPolyChromas.indexOf(chroma);
+        const keyEl = document.getElementById(`key-${chroma}`);
+        if (existingIdx !== -1) {
+          runtime.selectedPolyChromas.splice(existingIdx, 1);
+          if (keyEl) keyEl.classList.remove("selected-poly");
+          renderPolySlots();
+          return;
+        }
+
+        // Silent selection prior to final note so user cannot deduce remaining chord tones by relative pitch!
+        runtime.selectedPolyChromas.push(chroma);
+        if (keyEl) keyEl.classList.add("selected-poly");
+        renderPolySlots();
+
+        if (runtime.selectedPolyChromas.length >= runtime.targetChromas.length) {
+          evaluatePolyphonicResponse();
+        }
+      }
+
+      function evaluatePolyphonicResponse() {
+        const reactionMs = Math.max(60, Math.round(performance.now() - runtime.noteOnsetPerfMs));
+        runtime.lastReactionMs = reactionMs;
+        runtime.phase = "review";
+
+        const targetSet = new Set(runtime.targetChromas);
+        const guessSet = new Set(runtime.selectedPolyChromas);
+        const allCorrect = runtime.targetChromas.every((c) => guessSet.has(c)) &&
+          runtime.selectedPolyChromas.length === runtime.targetChromas.length;
+
+        const perNoteShareMs = Math.round(reactionMs / runtime.targetChromas.length);
+        const isInstinctive = allCorrect && perNoteShareMs < INSTINCT_MS;
+
+        // Clear orange selection borders and show green/red per key
+        document.querySelectorAll(".piano-key").forEach((k) => k.classList.remove("selected-poly"));
+        runtime.targetChromas.forEach((tc) => {
+          const el = document.getElementById(`key-${tc}`);
+          if (el) el.classList.add("state-correct");
+        });
+
+        const missedTargets = runtime.targetChromas.filter((tc) => !guessSet.has(tc));
+        const wrongGuesses = runtime.selectedPolyChromas.filter((gc) => !targetSet.has(gc));
+
+        wrongGuesses.forEach((wc) => {
+          const el = document.getElementById(`key-${wc}`);
+          if (el) el.classList.add("state-wrong");
+        });
+
+        // Update stats for each target note in the chord
+        state.stats.totalAttempts += 1;
+        state.stats.totalReactionMs += reactionMs;
+        state.stats.reactionCount += 1;
+
+        if (allCorrect) {
+          state.stats.totalCorrect += 1;
+          state.stats.currentStreak += 1;
+          state.stats.bestStreak = Math.max(state.stats.bestStreak, state.stats.currentStreak);
+          if (isInstinctive) state.stats.instinctCount += 1;
+        } else {
+          state.stats.currentStreak = 0;
+        }
+
+        runtime.targetChromas.forEach((tc) => {
+          const hit = guessSet.has(tc);
+          const pn = state.stats.perNote[tc];
+          pn.attempts += 1;
+          if (hit) pn.correct += 1;
+          pn.totalMs += perNoteShareMs;
+          if (hit && perNoteShareMs < INSTINCT_MS) pn.instinctHits += 1;
+          pn.ewmaAcc = 0.78 * pn.ewmaAcc + 0.22 * (hit ? 1 : 0);
+          pn.ewmaMs = 0.78 * pn.ewmaMs + 0.22 * perNoteShareMs;
+        });
+
+        // Log pairwise confusion when single note was swapped
+        if (missedTargets.length > 0 && wrongGuesses.length > 0) {
+          missedTargets.forEach((mt, idx) => {
+            const wg = wrongGuesses[idx % wrongGuesses.length];
+            state.stats.confusion[mt][wg] += 1;
+          });
+        }
+
+        renderPolySlots(true);
+        const chordNames = runtime.targetMidis.map(formatMidiNote).join(" · ");
+        document.getElementById("targetNoteReadout").textContent =
+          runtime.targetChromas.map(formatChromaVisible).join(" + ");
+        document.getElementById("targetFreqReadout").textContent = `Voces: ${chordNames}`;
+        document.getElementById("reactionTimerText").textContent = `${reactionMs} ms`;
+        document.getElementById("instinctBadge").style.display = isInstinctive ? "inline-block" : "none";
+
+        saveState();
+        renderAllAnalytics();
+
+        if (allCorrect) {
+          setMonitorBadge("correct", "POLIFONÍA COMPLETA IDENTIFICADA");
+          document.getElementById("feedbackSummaryText").textContent =
+            `Identificaste las ${runtime.targetChromas.length} notas correctamente`;
+          const myToken = runtime.trialToken;
+          setTimeout(() => {
+            if (runtime.trialToken === myToken) startNextTrial(false);
+          }, 1250);
+        } else {
+          setMonitorBadge("wrong", "POLIFONÍA PARCIAL O INCORRECTA");
+          document.getElementById("feedbackSummaryText").textContent =
+            `Sonaban: ${chordNames}. Pulsa Arpegiar para oírlas por separado.`;
+          showPolyComparisonControls();
+        }
+      }
+
+      function recordAttemptStats(targetChroma, guessedChroma, isCorrect, reactionMs) {
+        const st = state.stats;
+        st.totalAttempts += 1;
+        st.totalReactionMs += reactionMs;
+        st.reactionCount += 1;
+
+        const pn = st.perNote[targetChroma];
+        pn.attempts += 1;
+        pn.totalMs += reactionMs;
+        pn.ewmaAcc = 0.78 * pn.ewmaAcc + 0.22 * (isCorrect ? 1 : 0);
+        pn.ewmaMs = 0.78 * pn.ewmaMs + 0.22 * reactionMs;
+
+        if (isCorrect) {
+          st.totalCorrect += 1;
+          st.currentStreak += 1;
+          st.bestStreak = Math.max(st.bestStreak, st.currentStreak);
+          pn.correct += 1;
+          if (reactionMs < INSTINCT_MS) {
+            st.instinctCount += 1;
+            pn.instinctHits += 1;
+          }
+        } else {
+          st.currentStreak = 0;
+          st.confusion[targetChroma][guessedChroma] += 1;
+        }
+      }
+
+      function checkProgressiveUnlock(isCorrect) {
+        if (state.settings.mode !== "progressive") return false;
+        if (state.progressive.unlockedCount >= 12) return false;
+
+        const win = state.progressive.layerWindow;
+        win.push(isCorrect);
+        if (win.length > LAYER_WINDOW_SIZE) {
+          win.shift();
+        }
+
+        if (win.length >= LAYER_WINDOW_SIZE) {
+          const hits = win.filter(Boolean).length;
+          const ratio = hits / LAYER_WINDOW_SIZE;
+          if (ratio >= LAYER_PASS_THRESHOLD) {
+            const nextChroma = PROGRESSIVE_ORDER[state.progressive.unlockedCount];
+            state.progressive.unlockedCount += 1;
+            state.progressive.layerWindow = [];
+            updateKeyboardLockVisuals();
+            showUnlockToast(nextChroma, Math.round(ratio * 100));
+            return true;
+          }
+        }
+        return false;
+      }
+
+      function showUnlockToast(newChroma, pct) {
+        const banner = document.getElementById("toastBanner");
+        document.getElementById("toastKicker").textContent =
+          `Nivel superado (${pct}% en ${LAYER_WINDOW_SIZE} intentos)`;
+        document.getElementById("toastMessage").textContent =
+          `Nueva nota desbloqueada: ${formatChromaVisible(newChroma)} (${state.progressive.unlockedCount}/12)`;
+        banner.classList.add("visible");
+        clearTimeout(runtime.toastTimer);
+        runtime.toastTimer = setTimeout(() => banner.classList.remove("visible"), 4200);
+      }
+
+      /* =====================================================================
+         6. COMPARISON CONTROLS & UI RENDERING
+         ===================================================================== */
+      function getClosestComparisonMidi(guessedChroma, targetMidi) {
+        const targetOctBase = Math.floor(targetMidi / 12) * 12;
+        const candidates = [
+          targetOctBase - 12 + guessedChroma,
+          targetOctBase + guessedChroma,
+          targetOctBase + 12 + guessedChroma
+        ];
+        candidates.sort((a, b) => Math.abs(a - targetMidi) - Math.abs(b - targetMidi));
+        return candidates[0];
+      }
+
+      function showComparisonControls(wrongChroma, correctChroma, targetMidi) {
+        const wrongMidi = getClosestComparisonMidi(wrongChroma, targetMidi);
+
+        const cmpBtn = document.getElementById("compareBothBtn");
+        const wrongBtn = document.getElementById("playWrongBtn");
+        const rightBtn = document.getElementById("playCorrectBtn");
+        const nextBtn = document.getElementById("nextTrialBtn");
+
+        cmpBtn.style.display = "inline-flex";
+        cmpBtn.innerHTML = `<span>Comparar ${formatChromaVisible(wrongChroma)} &rarr; ${formatChromaVisible(correctChroma)}</span>`;
+        cmpBtn.onclick = async () => {
+          await audio.playMidiNotes([wrongMidi], { duration: 1.1 });
+          setTimeout(() => {
+            if (runtime.phase === "review") {
+              audio.playMidiNotes([targetMidi], { duration: 1.5 });
+            }
+          }, 620);
+        };
+
+        wrongBtn.style.display = "inline-flex";
+        wrongBtn.textContent = `Tu nota (${formatChromaVisible(wrongChroma)})`;
+        wrongBtn.onclick = () => audio.playMidiNotes([wrongMidi], { duration: 1.3 });
+
+        rightBtn.style.display = "inline-flex";
+        rightBtn.textContent = `Correcta (${formatMidiNote(targetMidi)})`;
+        rightBtn.onclick = () => audio.playMidiNotes([targetMidi], { duration: 1.5 });
+
+        nextBtn.style.display = "inline-flex";
+      }
+
+      function showPolyComparisonControls() {
+        const cmpBtn = document.getElementById("compareBothBtn");
+        const nextBtn = document.getElementById("nextTrialBtn");
+
+        cmpBtn.style.display = "inline-flex";
+        cmpBtn.innerHTML = `<span>Arpegiar notas reales</span>`;
+        cmpBtn.onclick = () => {
+          runtime.targetMidis.forEach((m, idx) => {
+            setTimeout(() => {
+              if (runtime.phase === "review") {
+                audio.playMidiNotes([m], { duration: 1.35, exclusive: idx === 0 });
+              }
+            }, idx * 520);
+          });
+        };
+
+        nextBtn.style.display = "inline-flex";
+      }
+
+      function hideComparisonControls() {
+        document.getElementById("compareBothBtn").style.display = "none";
+        document.getElementById("playWrongBtn").style.display = "none";
+        document.getElementById("playCorrectBtn").style.display = "none";
+        document.getElementById("nextTrialBtn").style.display = "none";
+      }
+
+      function clearKeyFeedbackClasses() {
+        document.querySelectorAll(".piano-key").forEach((el) => {
+          el.classList.remove("state-correct", "state-wrong", "selected-poly");
+        });
+      }
+
+      function setMonitorBadge(kind, text) {
+        const badge = document.getElementById("monitorStateBadge");
+        const led = document.getElementById("monitorLed");
+        badge.className = `monitor-state-badge ${kind}`;
+        document.getElementById("monitorStateText").textContent = text;
+        led.className = "led " + (kind === "correct" ? "green" : kind === "washing" ? "amber" : "orange");
+      }
+
+      function renderPolySlots(evaluated = false) {
+        const container = document.getElementById("polySlotsContainer");
+        if (state.settings.mode !== "polyphonic") {
+          container.style.display = "none";
+          return;
+        }
+        container.style.display = "flex";
+        const count = runtime.targetChromas.length || (state.settings.polyCount || 2);
+        const targetSet = new Set(runtime.targetChromas);
+
+        let html = "";
+        for (let i = 0; i < count; i++) {
+          const picked = runtime.selectedPolyChromas[i];
+          if (picked === undefined) {
+            html += `<div class="poly-slot">?</div>`;
+          } else if (!evaluated) {
+            html += `<div class="poly-slot filled">${formatChromaVisible(picked)}</div>`;
+          } else {
+            const cls = targetSet.has(picked) ? "hit" : "miss";
+            html += `<div class="poly-slot ${cls}">${formatChromaVisible(picked)}</div>`;
+          }
+        }
+        container.innerHTML = html;
+      }
+
+      function renderKeyLabelsAndNotation() {
+        document.querySelectorAll(".piano-key").forEach((btn) => {
+          const chroma = Number(btn.dataset.chroma);
+          const labelEl = btn.querySelector(".key-note-label");
+          if (labelEl) {
+            labelEl.textContent = formatChroma(chroma, false);
+          }
+        });
+
+        ["latin", "anglo", "hidden"].forEach((m) => {
+          const id = m === "latin" ? "notLatin" : m === "anglo" ? "notAnglo" : "notHidden";
+          document.getElementById(id).classList.toggle("active", state.settings.notation === m);
+        });
+      }
+
+      function updateKeyboardLockVisuals() {
+        const activeSet = new Set(getActiveChromaPool());
+        const lockApplicable = state.settings.mode !== "polyphonic";
+        document.querySelectorAll(".piano-key").forEach((btn) => {
+          const chroma = Number(btn.dataset.chroma);
+          const isLocked = lockApplicable && !activeSet.has(chroma);
+          btn.classList.toggle("locked", isLocked);
+        });
+
+        document.getElementById("progCountTag").textContent = `${state.progressive.unlockedCount}/12`;
+        const customEnabledCount = state.customNotes.filter(Boolean).length;
+        document.getElementById("customCountTag").textContent = `${customEnabledCount}/12`;
+      }
+
+      function renderModeConfig() {
+        const panel = document.getElementById("modeConfigPanel");
+        const mode = state.settings.mode;
+
+        document.querySelectorAll(".mode-tab").forEach((tab) => {
+          const active = tab.dataset.mode === mode;
+          tab.classList.toggle("active", active);
+          tab.setAttribute("aria-selected", String(active));
+        });
+
+        if (mode === "progressive") {
+          const unlocked = state.progressive.unlockedCount;
+          const win = state.progressive.layerWindow;
+          const hits = win.filter(Boolean).length;
+          const pct = win.length > 0 ? Math.round((hits / win.length) * 100) : 0;
+          const progressFill = unlocked >= 12 ? 100 : Math.round((win.length / LAYER_WINDOW_SIZE) * 100);
+          const nextChroma = unlocked < 12 ? formatChromaVisible(PROGRESSIVE_ORDER[unlocked]) : null;
+          const unlockedSet = new Set(PROGRESSIVE_ORDER.slice(0, unlocked));
+
+          panel.innerHTML = `
+            <div class="prog-bar-row">
+              <div class="prog-meta">
+                <strong>Capa ${unlocked - 2} de 10</strong> · ${unlocked}/12 notas activas
+                ${nextChroma ? ` · Próxima en desbloquear: <strong>${nextChroma}</strong>` : ` · <strong>Escala cromática completa dominada</strong>`}
+              </div>
+              <div class="mono" style="font-size: 11px; color: var(--text-secondary);">
+                ${unlocked < 12 ? `${win.length}/${LAYER_WINDOW_SIZE} intentos · ${pct}% (meta &ge;85%)` : "12/12 Activas"}
+              </div>
+            </div>
+            <div class="prog-track">
+              <div class="prog-fill" style="width: ${progressFill}%;"></div>
+            </div>
+            <div class="note-toggles-grid">
+              ${Array.from({ length: 12 }, (_, c) => {
+                const isOn = unlockedSet.has(c);
+                const isSharp = BLACK_CHROMAS.has(c);
+                return `<button type="button" disabled class="chroma-chip ${isSharp ? "sharp" : ""} ${isOn ? "enabled" : ""}">${formatChromaVisible(c)}</button>`;
+              }).join("")}
+            </div>
+          `;
+        } else if (mode === "custom") {
+          const activeCount = state.customNotes.filter(Boolean).length;
+          panel.innerHTML = `
+            <div class="preset-row">
+              <div class="prog-meta">
+                <strong>Selección libre:</strong> ${activeCount} notas activas <span style="color: var(--text-muted); font-size: 11.5px;">(mín. 2)</span>
+              </div>
+              <div class="preset-btns">
+                <button type="button" class="mini-btn" data-preset="all">Todas (12)</button>
+                <button type="button" class="mini-btn" data-preset="white">Blancas (7)</button>
+                <button type="button" class="mini-btn" data-preset="black">Negras (5)</button>
+                <button type="button" class="mini-btn" data-preset="anchors">Anclas (3)</button>
+              </div>
+            </div>
+            <div class="note-toggles-grid">
+              ${Array.from({ length: 12 }, (_, c) => {
+                const isOn = state.customNotes[c];
+                const isSharp = BLACK_CHROMAS.has(c);
+                return `<button type="button" class="chroma-chip ${isSharp ? "sharp" : ""} ${isOn ? "enabled" : ""}" data-toggle-chroma="${c}">${formatChromaVisible(c)}</button>`;
+              }).join("")}
+            </div>
+          `;
+
+          panel.querySelectorAll("[data-toggle-chroma]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const c = Number(btn.dataset.toggleChroma);
+              const currentlyOn = state.customNotes[c];
+              const countOn = state.customNotes.filter(Boolean).length;
+              if (currentlyOn && countOn <= 2) return; // Enforce minimum 2 notes
+              state.customNotes[c] = !currentlyOn;
+              saveState();
+              updateKeyboardLockVisuals();
+              renderModeConfig();
+              if (runtime.started) startNextTrial(true);
+            });
+          });
+
+          panel.querySelectorAll("[data-preset]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const p = btn.dataset.preset;
+              if (p === "all") state.customNotes = Array(12).fill(true);
+              if (p === "white") state.customNotes = Array.from({ length: 12 }, (_, i) => WHITE_CHROMAS.has(i));
+              if (p === "black") state.customNotes = Array.from({ length: 12 }, (_, i) => BLACK_CHROMAS.has(i));
+              if (p === "anchors") state.customNotes = Array.from({ length: 12 }, (_, i) => i === 0 || i === 6 || i === 9);
+              saveState();
+              updateKeyboardLockVisuals();
+              renderModeConfig();
+              if (runtime.started) startNextTrial(true);
+            });
+          });
+        } else {
+          const pc = state.settings.polyCount;
+          panel.innerHTML = `
+            <div class="preset-row">
+              <div class="prog-meta">
+                <strong>Polifonía Atonal:</strong> Identifica todas las notas simultáneas sin referencia cadencial
+              </div>
+              <div class="control-group">
+                <span class="ctrl-label">Voces</span>
+                <button type="button" class="seg-btn ${pc === 2 ? "active" : ""}" data-poly="2">2 Notas</button>
+                <button type="button" class="seg-btn ${pc === 3 ? "active" : ""}" data-poly="3">3 Notas</button>
+                <button type="button" class="seg-btn ${pc === 0 ? "active" : ""}" data-poly="0">Mixto 2–3</button>
+              </div>
+            </div>
+          `;
+
+          panel.querySelectorAll("[data-poly]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              state.settings.polyCount = Number(btn.dataset.poly);
+              saveState();
+              renderModeConfig();
+              if (runtime.started) startNextTrial(true);
+            });
+          });
+        }
+      }
+
+      /* =====================================================================
+         7. ANALYTICS: KPIs, 12-NOTE HEATMAP & SEMITONE BIAS DETECTION
+         ===================================================================== */
+      function renderAllAnalytics() {
+        const st = state.stats;
+        const accPct = st.totalAttempts > 0 ? Math.round((st.totalCorrect / st.totalAttempts) * 100) : 0;
+        const avgMs = st.reactionCount > 0 ? Math.round(st.totalReactionMs / st.reactionCount) : null;
+        const instinctPct = st.totalCorrect > 0 ? Math.round((st.instinctCount / st.totalCorrect) * 100) : 0;
+
+        document.getElementById("kpiAccuracy").textContent = `${accPct}%`;
+        document.getElementById("kpiTotalTrials").textContent =
+          `${st.totalCorrect}/${st.totalAttempts} aciertos`;
+        document.getElementById("kpiStreak").textContent = String(st.currentStreak);
+        document.getElementById("kpiBestStreak").textContent = `Récord: ${st.bestStreak}`;
+        document.getElementById("kpiAvgMs").textContent = avgMs !== null
+          ? (avgMs < 1000 ? `${avgMs}ms` : `${(avgMs / 1000).toFixed(2)}s`)
+          : "--";
+        document.getElementById("kpiInstinctPct").textContent = `${instinctPct}%`;
+
+        renderHeatmap();
+        renderBiasDiagnostics();
+      }
+
+      function renderHeatmap() {
+        const grid = document.getElementById("heatmapGrid");
+        const cellsHtml = state.stats.perNote.map((n, chroma) => {
+          const label = formatChromaVisible(chroma);
+          if (n.attempts === 0) {
+            return `
+              <div class="heat-cell">
+                <div class="heat-top">
+                  <span class="heat-note" style="color: var(--text-muted);">${label}</span>
+                  <span class="heat-acc" style="color: var(--text-muted);">--</span>
+                </div>
+                <div class="heat-meta">
+                  <span>Sin datos</span>
+                  <span>0x</span>
+                </div>
+                <div class="heat-bar" style="width: 0%;"></div>
+              </div>
+            `;
+          }
+
+          const acc = n.correct / n.attempts;
+          const accPct = Math.round(acc * 100);
+          const avgMs = Math.round(n.totalMs / n.attempts);
+
+          // Mastery combines accuracy (75%) + instinctive speed <1.5s (25%)
+          const speedScore = Math.max(0, Math.min(1, (2800 - avgMs) / 1500));
+          const mastery = acc * 0.78 + speedScore * 0.22;
+
+          let color = "var(--accent-red)";
+          let bgTint = "rgba(239, 68, 68, 0.08)";
+          let borderTint = "rgba(239, 68, 68, 0.28)";
+          if (mastery >= 0.78 && acc >= 0.82) {
+            color = "var(--accent-green)";
+            bgTint = "rgba(34, 197, 94, 0.09)";
+            borderTint = "rgba(34, 197, 94, 0.32)";
+          } else if (mastery >= 0.52) {
+            color = "var(--accent-amber)";
+            bgTint = "rgba(245, 158, 11, 0.08)";
+            borderTint = "rgba(245, 158, 11, 0.28)";
+          }
+
+          const timeStr = avgMs < 1000 ? `${avgMs}ms` : `${(avgMs / 1000).toFixed(1)}s`;
+          return `
+            <div class="heat-cell" style="background: ${bgTint}; border-color: ${borderTint};">
+              <div class="heat-top">
+                <span class="heat-note">${label}</span>
+                <span class="heat-acc" style="color: ${color};">${accPct}%</span>
+              </div>
+              <div class="heat-meta">
+                <span>${timeStr}</span>
+                <span>${n.attempts}x</span>
+              </div>
+              <div class="heat-bar" style="width: ${Math.max(10, accPct)}%; background: ${color};"></div>
+            </div>
+          `;
+        }).join("");
+
+        grid.innerHTML = cellsHtml;
+      }
+
+      function renderBiasDiagnostics() {
+        const listEl = document.getElementById("biasList");
+        const conf = state.stats.confusion;
+        const insights = [];
+
+        let sharpSemitoneErrors = 0; // Answered +1 semitone higher than target
+        let flatSemitoneErrors = 0;  // Answered -1 semitone lower than target
+        let totalLoggedErrors = 0;
+        const directionalPairs = [];
+
+        for (let t = 0; t < 12; t++) {
+          for (let g = 0; g < 12; g++) {
+            if (t === g) continue;
+            const count = conf[t][g];
+            if (count <= 0) continue;
+            totalLoggedErrors += count;
+            if (g === (t + 1) % 12) sharpSemitoneErrors += count;
+            if (g === (t + 11) % 12) flatSemitoneErrors += count;
+            directionalPairs.push({ target: t, guessed: g, count });
+          }
+        }
+
+        directionalPairs.sort((a, b) => b.count - a.count);
+
+        // 1. Top specific note confusions (highlighting semitone confusions explicitly)
+        for (const pair of directionalPairs.slice(0, 2)) {
+          if (pair.count >= 2 || (totalLoggedErrors > 0 && directionalPairs.length <= 2)) {
+            const diff = ((pair.guessed - pair.target + 18) % 12) - 6;
+            const isSemitone = Math.abs(diff) === 1;
+            const tName = formatChromaVisible(pair.target);
+            const gName = formatChromaVisible(pair.guessed);
+            const intervalDesc = isSemitone
+              ? `desvío de ${diff > 0 ? "+1" : "-1"} semitono`
+              : `distancia de ${diff > 0 ? "+" + diff : diff} st`;
+
+            insights.push({
+              tagClass: isSemitone ? "semitone" : "pair",
+              tagText: isSemitone ? "Semitono" : "Confusión",
+              html: `Sueles confundir <strong>${tName}</strong> con <strong>${gName}</strong> (${intervalDesc} · ${pair.count} ${pair.count === 1 ? "vez" : "veces"}).`
+            });
+          }
+        }
+
+        // 2. Global sharp/flat semitone drift tendency
+        const totalSemitoneDrift = sharpSemitoneErrors + flatSemitoneErrors;
+        if (totalSemitoneDrift >= 3) {
+          if (sharpSemitoneErrors >= flatSemitoneErrors * 1.6) {
+            insights.push({
+              tagClass: "semitone",
+              tagText: "Sesgo +1 ST",
+              html: `Tendencia aguda: percibes las notas un semitono por encima de su altura real (${sharpSemitoneErrors} fallos +1 st).`
+            });
+          } else if (flatSemitoneErrors >= sharpSemitoneErrors * 1.6) {
+            insights.push({
+              tagClass: "semitone",
+              tagText: "Sesgo -1 ST",
+              html: `Tendencia grave: tiendes a responder un semitono por debajo de la nota real (${flatSemitoneErrors} fallos -1 st).`
+            });
+          }
+        }
+
+        // 3. Relative-calculation latency warning (high accuracy, but > 1.75s average)
+        let slowestAccurate = null;
+        state.stats.perNote.forEach((n, c) => {
+          if (n.attempts >= 3) {
+            const acc = n.correct / n.attempts;
+            const avgMs = n.totalMs / n.attempts;
+            if (acc >= 0.75 && avgMs > 1700) {
+              if (!slowestAccurate || avgMs > slowestAccurate.avgMs) {
+                slowestAccurate = { chroma: c, avgMs, acc };
+              }
+            }
+          }
+        });
+
+        if (slowestAccurate) {
+          insights.push({
+            tagClass: "speed",
+            tagText: "Latencia",
+            html: `Aciertas <strong>${formatChromaVisible(slowestAccurate.chroma)}</strong> pero tardas <strong>${(slowestAccurate.avgMs / 1000).toFixed(2)}s</strong>: probable cálculo relativo aún no automatizado.`
+          });
+        }
+
+        if (insights.length === 0) {
+          if (state.stats.totalAttempts >= 8 && totalLoggedErrors === 0) {
+            insights.push({
+              tagClass: "clean",
+              tagText: "Calibrado",
+              html: `Sin desvíos de semitono detectados en los ${state.stats.totalAttempts} intentos registrados.`
+            });
+          } else {
+            insights.push({
+              tagClass: "clean",
+              tagText: "Monitor",
+              html: "Completa más intentos para detectar confusiones recurrentes de semitono o latencia por nota."
+            });
+          }
+        }
+
+        listEl.innerHTML = insights.map((item) => `
+          <div class="bias-item">
+            <span class="bias-tag ${item.tagClass}">${item.tagText}</span>
+            <div>${item.html}</div>
+          </div>
+        `).join("");
+      }
+
+      /* =====================================================================
+         8. REAL-TIME OSCILLOSCOPE (ANALYSER NODE CANVAS)
+         ===================================================================== */
+      function startOscilloscopeLoop() {
+        const canvas = document.getElementById("scopeCanvas");
+        const ctx2d = canvas.getContext("2d");
+        const timeData = new Uint8Array(512);
+
+        function drawFrame() {
+          requestAnimationFrame(drawFrame);
+          const w = canvas.width;
+          const h = canvas.height;
+          ctx2d.clearRect(0, 0, w, h);
+
+          // Center reference hairline
+          ctx2d.strokeStyle = "rgba(255, 255, 255, 0.06)";
+          ctx2d.lineWidth = 1;
+          ctx2d.beginPath();
+          ctx2d.moveTo(0, h / 2);
+          ctx2d.lineTo(w, h / 2);
+          ctx2d.stroke();
+
+          if (!audio.analyser) return;
+          audio.analyser.getByteTimeDomainData(timeData);
+
+          ctx2d.lineWidth = 1.8;
+          ctx2d.strokeStyle = runtime.phase === "washing"
+            ? "#f59e0b"
+            : runtime.phase === "review" && runtime.wrongChroma !== null
+              ? "#ef4444"
+              : "#ff5a1f";
+
+          ctx2d.beginPath();
+          const slice = w / timeData.length;
+          for (let i = 0; i < timeData.length; i++) {
+            const v = (timeData[i] - 128) / 128;
+            const y = h / 2 + v * (h * 0.42);
+            if (i === 0) ctx2d.moveTo(0, y);
+            else ctx2d.lineTo(i * slice, y);
+          }
+          ctx2d.stroke();
+        }
+
+        requestAnimationFrame(drawFrame);
+      }
+
+      /* =====================================================================
+         9. WEB MIDI API INTEGRATION
+         ===================================================================== */
+      async function initWebMIDI() {
+        const badge = document.getElementById("midiStatusBadge");
+        const led = document.getElementById("midiLed");
+        const text = document.getElementById("midiStatusText");
+
+        if (!navigator.requestMIDIAccess) {
+          text.textContent = "MIDI: No soportado";
+          return;
+        }
+
+        try {
+          const midiAccess = await navigator.requestMIDIAccess({ sysex: false });
+
+          const refreshPorts = () => {
+            const inputs = [];
+            midiAccess.inputs.forEach((input) => {
+              inputs.push(input);
+              input.onmidimessage = (event) => {
+                const [status, data1, data2] = event.data;
+                const cmd = status & 0xf0;
+                // NoteOn (0x90) with velocity > 0
+                if (cmd === 0x90 && data2 > 0) {
+                  const chroma = data1 % 12;
+                  handleChromaInput(chroma);
+                }
+              };
+            });
+
+            if (inputs.length > 0) {
+              const name = inputs[0].name || "Controlador USB";
+              badge.classList.add("connected");
+              led.className = "led green";
+              text.textContent = `MIDI Conectado · ${name}`;
+            } else {
+              badge.classList.remove("connected");
+              led.className = "led";
+              text.textContent = "MIDI: Sin dispositivo";
+            }
+          };
+
+          midiAccess.onstatechange = refreshPorts;
+          refreshPorts();
+        } catch (_) {
+          text.textContent = "MIDI: Acceso bloqueado";
+        }
+      }
+
+      /* =====================================================================
+         10. EVENT LISTENERS, KEYBOARD SHORTCUTS & BOOTSTRAP
+         ===================================================================== */
+      function bindUIEvents() {
+        // Start Session Button (Unlocks AudioContext + MIDI)
+        document.getElementById("startSessionBtn").addEventListener("click", async () => {
+          await audio.init();
+          audio.setVolume(state.settings.volume);
+          audio.setTimbre(state.settings.timbre);
+          document.getElementById("bootOverlay").classList.add("hidden");
+          runtime.started = true;
+          initWebMIDI();
+          startNextTrial(true);
+        });
+
+        // Timbre Buttons
+        document.querySelectorAll("[data-timbre]").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            const t = btn.dataset.timbre;
+            state.settings.timbre = t;
+            audio.setTimbre(t);
+            document.querySelectorAll("[data-timbre]").forEach((b) =>
+              b.classList.toggle("active", b.dataset.timbre === t)
+            );
+            saveState();
+            if (runtime.started && runtime.targetMidis.length > 0) {
+              await audio.playMidiNotes(runtime.targetMidis, { duration: 1.7 });
+            }
+          });
+        });
+
+        // Volume Slider
+        const volSlider = document.getElementById("volumeSlider");
+        volSlider.value = String(Math.round(state.settings.volume * 100));
+        document.getElementById("volumeLabel").textContent = `${volSlider.value}%`;
+        volSlider.addEventListener("input", () => {
+          const pct = Number(volSlider.value);
+          document.getElementById("volumeLabel").textContent = `${pct}%`;
+          state.settings.volume = pct / 100;
+          audio.setVolume(state.settings.volume);
+          saveState();
+        });
+
+        // Training Mode Tabs
+        document.querySelectorAll(".mode-tab").forEach((tab) => {
+          tab.addEventListener("click", () => {
+            const newMode = tab.dataset.mode;
+            if (state.settings.mode === newMode) return;
+            state.settings.mode = newMode;
+            saveState();
+            updateKeyboardLockVisuals();
+            renderModeConfig();
+            if (runtime.started) startNextTrial(true);
+          });
+        });
+
+        // Ear Wash Switch
+        const earWashEl = document.getElementById("earWashToggle");
+        const syncEarWashUI = () => {
+          earWashEl.classList.toggle("on", state.settings.earWash);
+          earWashEl.setAttribute("aria-checked", String(state.settings.earWash));
+        };
+        syncEarWashUI();
+
+        const toggleEarWash = () => {
+          state.settings.earWash = !state.settings.earWash;
+          syncEarWashUI();
+          saveState();
+        };
+        earWashEl.addEventListener("click", toggleEarWash);
+        earWashEl.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            toggleEarWash();
+          }
+        });
+
+        // Octave Range Bounds (guaranteeing at least 2 octaves span for mandatory octave jumps)
+        const minOctEl = document.getElementById("minOctaveSelect");
+        const maxOctEl = document.getElementById("maxOctaveSelect");
+        minOctEl.value = String(state.settings.minOctave);
+        maxOctEl.value = String(state.settings.maxOctave);
+
+        minOctEl.addEventListener("change", () => {
+          let minV = Number(minOctEl.value);
+          let maxV = Number(maxOctEl.value);
+          if (maxV - minV < 2) {
+            maxV = Math.min(6, minV + 2);
+            maxOctEl.value = String(maxV);
+          }
+          state.settings.minOctave = minV;
+          state.settings.maxOctave = maxV;
+          saveState();
+        });
+
+        maxOctEl.addEventListener("change", () => {
+          let minV = Number(minOctEl.value);
+          let maxV = Number(maxOctEl.value);
+          if (maxV - minV < 2) {
+            minV = Math.max(2, maxV - 2);
+            minOctEl.value = String(minV);
+          }
+          state.settings.minOctave = minV;
+          state.settings.maxOctave = maxV;
+          saveState();
+        });
+
+        // Repeat & Next Buttons
+        document.getElementById("repeatNoteBtn").addEventListener("click", () => {
+          if (runtime.started && runtime.targetMidis.length > 0 && runtime.phase !== "washing") {
+            audio.playMidiNotes(runtime.targetMidis, { duration: 1.9 });
+          }
+        });
+
+        document.getElementById("nextTrialBtn").addEventListener("click", () => {
+          if (runtime.started) startNextTrial(false);
+        });
+
+        // Notation Switcher
+        document.querySelectorAll("[data-notation]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.settings.notation = btn.dataset.notation;
+            saveState();
+            renderKeyLabelsAndNotation();
+            renderModeConfig();
+            renderAllAnalytics();
+          });
+        });
+
+        // Piano Keybed Mouse / Touch
+        document.querySelectorAll(".piano-key").forEach((btn) => {
+          btn.addEventListener("pointerdown", (e) => {
+            e.preventDefault();
+            const chroma = Number(btn.dataset.chroma);
+            handleChromaInput(chroma);
+          });
+        });
+
+        // Computer Keyboard Ergonomic Shortcuts (A-J, W-U, Space, Enter)
+        window.addEventListener("keydown", (e) => {
+          if (!runtime.started) {
+            if (e.code === "Enter" || e.code === "Space") {
+              e.preventDefault();
+              document.getElementById("startSessionBtn").click();
+            }
+            return;
+          }
+          if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+          if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT")) return;
+
+          if (e.code === "Space") {
+            e.preventDefault();
+            if (runtime.targetMidis.length > 0 && runtime.phase !== "washing") {
+              audio.playMidiNotes(runtime.targetMidis, { duration: 1.9 });
+            }
+            return;
+          }
+
+          if (e.code === "Enter") {
+            if (runtime.phase === "review") {
+              e.preventDefault();
+              startNextTrial(false);
+            }
+            return;
+          }
+
+          if (Object.prototype.hasOwnProperty.call(SHORTCUT_KEYS, e.code)) {
+            e.preventDefault();
+            handleChromaInput(SHORTCUT_KEYS[e.code]);
+          }
+        });
+
+        // Two-step Reset Progress Confirmation
+        const resetBtn = document.getElementById("resetStatsBtn");
+        resetBtn.addEventListener("click", () => {
+          if (!resetBtn.classList.contains("confirming")) {
+            resetBtn.classList.add("confirming");
+            resetBtn.textContent = "¿Confirmar borrado?";
+            clearTimeout(runtime.resetConfirmTimer);
+            runtime.resetConfirmTimer = setTimeout(() => {
+              resetBtn.classList.remove("confirming");
+              resetBtn.textContent = "Reiniciar progreso";
+            }, 3500);
+            return;
+          }
+
+          clearTimeout(runtime.resetConfirmTimer);
+          resetBtn.classList.remove("confirming");
+          resetBtn.textContent = "Reiniciar progreso";
+
+          const preservedSettings = { ...state.settings };
+          state = createDefaultState();
+          state.settings = preservedSettings;
+          saveState();
+
+          updateKeyboardLockVisuals();
+          renderModeConfig();
+          renderAllAnalytics();
+          if (runtime.started) startNextTrial(true);
+        });
+      }
+
+      // Initial Hydrate
+      document.querySelectorAll("[data-timbre]").forEach((b) =>
+        b.classList.toggle("active", b.dataset.timbre === state.settings.timbre)
+      );
+      renderKeyLabelsAndNotation();
+      updateKeyboardLockVisuals();
+      renderModeConfig();
+      renderAllAnalytics();
+      bindUIEvents();
+      startOscilloscopeLoop();
+    })();
+  </script>
+</body>
+</html>
